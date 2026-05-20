@@ -8,13 +8,17 @@ from .controller import AK820Controller
 from .hidraw import HidrawError, list_hidraw_devices, packet_to_hex, read_report_descriptor
 from .pcapng import hid_reports_from_usbpcap
 from .protocol import (
+    CUSTOM_RGB_SLOTS,
     Direction,
     LightingMode,
     Rgb,
     SLEEP_ALIASES,
     SleepTime,
+    custom_rgb_sequence,
+    empty_custom_rgb_table,
     mode_sequence,
     parse_rgb,
+    set_rgb_slot,
     sleep_sequence,
 )
 
@@ -109,6 +113,19 @@ def build_parser() -> argparse.ArgumentParser:
     replay_parser.add_argument("--limit", type=int, help="send only the first N matching reports")
     replay_parser.add_argument("--dry-run", action="store_true")
 
+    paint_parser = subparsers.add_parser("paint-index", help="paint one custom RGB slot by index")
+    paint_parser.add_argument("index", type=int, choices=range(CUSTOM_RGB_SLOTS))
+    paint_parser.add_argument("color", type=_color)
+    paint_parser.add_argument("--base", choices=["off", "white"], default="off")
+    paint_parser.add_argument("--dry-run", action="store_true")
+
+    scan_parser = subparsers.add_parser("scan-index", help="light each RGB slot one-by-one for mapping")
+    scan_parser.add_argument("--color", type=_color, default=Rgb(255, 0, 0))
+    scan_parser.add_argument("--base", choices=["off", "white"], default="off")
+    scan_parser.add_argument("--delay", type=float, default=0.7)
+    scan_parser.add_argument("--start", type=int, default=0, choices=range(CUSTOM_RGB_SLOTS))
+    scan_parser.add_argument("--end", type=int, default=CUSTOM_RGB_SLOTS - 1, choices=range(CUSTOM_RGB_SLOTS))
+
     return parser
 
 
@@ -189,6 +206,39 @@ def _replay_pcap(args: argparse.Namespace) -> int:
     return 0
 
 
+def _base_table(kind: str) -> bytearray:
+    if kind == "white":
+        return bytearray([255, 255, 255] * CUSTOM_RGB_SLOTS)
+    return empty_custom_rgb_table()
+
+
+def _paint_index(args: argparse.Namespace) -> int:
+    table = _base_table(args.base)
+    set_rgb_slot(table, args.index, args.color)
+    packets = custom_rgb_sequence(bytes(table))
+    if args.dry_run:
+        _print_packets(packets)
+        return 0
+    result = AK820Controller(args.hidraw, transport=args.transport).set_custom_rgb(bytes(table))
+    print(f"painted index {args.index}; sent {result.packets_sent} packets via {result.device}")
+    return 0
+
+
+def _scan_index(args: argparse.Namespace) -> int:
+    import time
+
+    if args.end < args.start:
+        raise argparse.ArgumentTypeError("--end must be greater than or equal to --start")
+    controller = AK820Controller(args.hidraw, transport=args.transport)
+    for index in range(args.start, args.end + 1):
+        table = _base_table(args.base)
+        set_rgb_slot(table, index, args.color)
+        result = controller.set_custom_rgb(bytes(table))
+        print(f"index {index} via {result.device}", flush=True)
+        time.sleep(args.delay)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -212,6 +262,10 @@ def main(argv: list[str] | None = None) -> int:
             return _raw(args)
         if args.command == "replay-pcap":
             return _replay_pcap(args)
+        if args.command == "paint-index":
+            return _paint_index(args)
+        if args.command == "scan-index":
+            return _scan_index(args)
     except HidrawError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

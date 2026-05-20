@@ -13,6 +13,10 @@ SLEEP_COMMAND = 0x17
 
 MAX_BRIGHTNESS = 5
 MAX_SPEED = 5
+CUSTOM_RGB_SLOTS = 128
+CUSTOM_RGB_BYTES = CUSTOM_RGB_SLOTS * 3
+CUSTOM_RGB_BASE_OFFSET = 0x0400
+CUSTOM_RGB_CHUNK = 0x38
 
 
 class LightingMode(IntEnum):
@@ -94,6 +98,64 @@ def _packet(*prefix: int) -> bytes:
     data = bytearray(PACKET_LENGTH)
     data[: len(prefix)] = bytes(prefix)
     return bytes(data)
+
+
+def checksummed_report(command: int, payload: bytes = b"") -> bytes:
+    if len(payload) > PACKET_LENGTH - 7:
+        raise ValueError("payload is too large for one AK820 report")
+    data = bytearray(PACKET_LENGTH)
+    data[0] = COMMAND_PREFIX
+    data[3] = command
+    data[4] = len(payload)
+    data[7 : 7 + len(payload)] = payload
+    checksum = sum(data[3:]) & 0xFFFF
+    data[1] = checksum & 0xFF
+    data[2] = checksum >> 8
+    return bytes(data)
+
+
+def custom_rgb_start_packet() -> bytes:
+    return checksummed_report(0x01)
+
+
+def custom_rgb_finish_packet() -> bytes:
+    return checksummed_report(0x02)
+
+
+def custom_rgb_chunks(rgb_data: bytes) -> list[bytes]:
+    if len(rgb_data) != CUSTOM_RGB_BYTES:
+        raise ValueError(f"custom RGB table must be {CUSTOM_RGB_BYTES} bytes")
+    packets: list[bytes] = []
+    for offset in range(0, len(rgb_data), CUSTOM_RGB_CHUNK):
+        chunk = rgb_data[offset : offset + CUSTOM_RGB_CHUNK]
+        data = bytearray(PACKET_LENGTH)
+        data[0] = COMMAND_PREFIX
+        data[3] = 0x0B
+        data[4] = len(chunk)
+        absolute_offset = CUSTOM_RGB_BASE_OFFSET + offset
+        data[5] = absolute_offset & 0xFF
+        data[6] = absolute_offset >> 8
+        data[7 : 7 + len(chunk)] = chunk
+        checksum = sum(data[3:]) & 0xFFFF
+        data[1] = checksum & 0xFF
+        data[2] = checksum >> 8
+        packets.append(bytes(data))
+    return packets
+
+
+def custom_rgb_sequence(rgb_data: bytes) -> list[bytes]:
+    return [custom_rgb_start_packet(), *custom_rgb_chunks(rgb_data), custom_rgb_finish_packet()]
+
+
+def empty_custom_rgb_table() -> bytearray:
+    return bytearray(CUSTOM_RGB_BYTES)
+
+
+def set_rgb_slot(rgb_data: bytearray, index: int, color: Rgb) -> None:
+    if index < 0 or index >= CUSTOM_RGB_SLOTS:
+        raise ValueError(f"key index must be between 0 and {CUSTOM_RGB_SLOTS - 1}")
+    offset = index * 3
+    rgb_data[offset : offset + 3] = bytes((color.red, color.green, color.blue))
 
 
 START_PACKET = _packet(COMMAND_PREFIX, START_COMMAND, 0, 0, 0, 0, 0, 0, 1)

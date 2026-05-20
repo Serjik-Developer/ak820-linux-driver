@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .hidraw import HidrawDevice, HidrawError, HidrawTransport, list_hidraw_devices
 from .protocol import Direction, LightingMode, Rgb, SleepTime, mode_sequence, sleep_sequence
+from .protocol import custom_rgb_sequence
 
 
 @dataclass(frozen=True)
@@ -61,3 +62,6 @@ class AK820Controller:
 
     def set_sleep(self, sleep_time: SleepTime) -> CommandResult:
         return self._send_sequence(sleep_sequence(sleep_time))
+
+    def set_custom_rgb(self, rgb_data: bytes) -> CommandResult:
+        return self._send_sequence(custom_rgb_sequence(rgb_data))

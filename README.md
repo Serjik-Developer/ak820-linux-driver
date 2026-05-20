@@ -39,6 +39,8 @@ sudo ./bin/ak820ctl mode breath --color 255,80,20 --brightness 3 --speed 2
 sudo ./bin/ak820ctl off
 sudo ./bin/ak820ctl sleep 30m
 ./bin/ak820ctl replay-pcap ~/capture.pcapng
+./bin/ak820ctl paint-index 12 '#ff0000'
+./bin/ak820ctl scan-index --start 0 --end 20 --color '#00ff00'
 ```
 
 Use `--hidraw /dev/hidrawN` when multiple compatible interfaces are present and
@@ -48,6 +50,10 @@ you want to force a specific device. Use `--transport feature` or
 `replay-pcap` can replay 64-byte `report_id=04` packets captured from the
 official Windows tool through USBPcap. This is currently the confirmed path for
 the non-Pro `320f:505b` AK820 revision.
+
+The custom RGB table is 128 RGB slots at keyboard memory offset `0x0400`.
+`paint-index` writes a generated full table; `scan-index` helps map slot numbers
+to physical keys.
 
 ## Protocol status
 
