@@ -41,7 +41,8 @@ sudo ./bin/ak820ctl sleep 30m
 ```
 
 Use `--hidraw /dev/hidrawN` when multiple compatible interfaces are present and
-you want to force a specific device.
+you want to force a specific device. Use `--transport feature` or
+`--transport output` while probing protocol differences between AK820 variants.
 
 ## Protocol status
 

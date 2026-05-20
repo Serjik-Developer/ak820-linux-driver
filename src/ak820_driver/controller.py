@@ -15,9 +15,10 @@ class CommandResult:
 
 
 class AK820Controller:
-    def __init__(self, hidraw_path: str | None = None, delay: float = 0.02):
+    def __init__(self, hidraw_path: str | None = None, delay: float = 0.02, transport: str = "auto"):
         self.hidraw_path = Path(hidraw_path) if hidraw_path else None
         self.delay = delay
+        self.transport = transport
 
     def _candidate_devices(self) -> list[HidrawDevice | Path]:
         if self.hidraw_path:
@@ -34,7 +35,12 @@ class AK820Controller:
             try:
                 with HidrawTransport(path) as transport:
                     for packet in packets:
-                        transport.send_report(packet)
+                        if self.transport == "output":
+                            transport.send_output_report(packet)
+                        elif self.transport == "feature":
+                            transport.send_feature_report(packet)
+                        else:
+                            transport.send_report(packet)
                         if self.delay:
                             time.sleep(self.delay)
                 return CommandResult(device=path, packets_sent=len(packets))

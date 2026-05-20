@@ -58,6 +58,12 @@ def _color(value: str) -> Rgb:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ak820ctl")
     parser.add_argument("--hidraw", help="force /dev/hidrawN instead of auto-detection")
+    parser.add_argument(
+        "--transport",
+        choices=["auto", "output", "feature"],
+        default="auto",
+        help="HID report transport to use for writes",
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     subparsers.add_parser("devices", help="list detected AK820 hidraw devices")
@@ -115,7 +121,7 @@ def _send_mode(args: argparse.Namespace, mode: LightingMode) -> int:
     if args.dry_run:
         _print_packets(packets)
         return 0
-    result = AK820Controller(args.hidraw).set_mode(
+    result = AK820Controller(args.hidraw, transport=args.transport).set_mode(
         mode, args.color, args.rainbow, args.brightness, args.speed, args.direction
     )
     print(f"sent {result.packets_sent} packets via {result.device}")
@@ -127,7 +133,7 @@ def _sleep(args: argparse.Namespace) -> int:
     if args.dry_run:
         _print_packets(packets)
         return 0
-    result = AK820Controller(args.hidraw).set_sleep(args.timeout)
+    result = AK820Controller(args.hidraw, transport=args.transport).set_sleep(args.timeout)
     print(f"sent {result.packets_sent} packets via {result.device}")
     return 0
 
