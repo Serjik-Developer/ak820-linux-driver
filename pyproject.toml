@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ak820-linux-driver"
+version = "0.1.0"
+description = "Userspace hidraw controller for Ajazz / Evision AK820 keyboards"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Local" }]
+
+[project.scripts]
+ak820ctl = "ak820_driver.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
