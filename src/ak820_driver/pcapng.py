@@ -56,9 +56,20 @@ def usbpcap_payload(packet: bytes) -> bytes | None:
 
 
 def hid_reports_from_usbpcap(path: Path, report_id: int = 0x04, report_len: int = 64) -> list[bytes]:
-    reports: list[bytes] = []
+    control_reports: list[bytes] = []
+    interrupt_reports: list[bytes] = []
     for packet in packets(path):
         payload = usbpcap_payload(packet)
-        if payload and len(payload) == report_len and payload[0] == report_id:
-            reports.append(payload)
-    return reports
+        if not payload:
+            continue
+        # Prefer host-to-device SET_REPORT control payloads. USBPcap stores the
+        # 8-byte setup packet before the HID report: bmRequestType, bRequest,
+        # wValue, wIndex, wLength.
+        if (
+            len(payload) == report_len + 8
+            and payload[:8] == bytes((0x21, 0x09, report_id, 0x02, 0x01, 0x00, report_len, 0x00))
+        ):
+            control_reports.append(payload[8:])
+        elif len(payload) == report_len and payload[0] == report_id:
+            interrupt_reports.append(payload)
+    return control_reports or interrupt_reports
