@@ -18,6 +18,7 @@ CUSTOM_RGB_BYTES = CUSTOM_RGB_SLOTS * 3
 CUSTOM_RGB_BASE_OFFSET = 0x0400
 CUSTOM_RGB_CHUNK = 0x38
 CUSTOM_RGB_REPORT_DATA = PACKET_LENGTH - 7
+CUSTOM_RGB_PAYLOAD_BYTES = CUSTOM_RGB_CHUNK * 7
 CUSTOM_RGB_ACTIVATE_PACKET = bytes.fromhex(
     "04 20 00 1a 06 00 00 ff 00 00 00 00 00 00 00 00 "
     "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 "
@@ -132,13 +133,14 @@ def custom_rgb_finish_packet() -> bytes:
 def custom_rgb_chunks(rgb_data: bytes) -> list[bytes]:
     if len(rgb_data) != CUSTOM_RGB_BYTES:
         raise ValueError(f"custom RGB table must be {CUSTOM_RGB_BYTES} bytes")
+    padded_rgb_data = rgb_data + bytes(CUSTOM_RGB_PAYLOAD_BYTES - len(rgb_data))
     packets: list[bytes] = []
-    for offset in range(0, len(rgb_data), CUSTOM_RGB_CHUNK):
-        chunk = rgb_data[offset : offset + CUSTOM_RGB_REPORT_DATA]
+    for offset in range(0, CUSTOM_RGB_PAYLOAD_BYTES, CUSTOM_RGB_CHUNK):
+        chunk = padded_rgb_data[offset : offset + CUSTOM_RGB_REPORT_DATA]
         data = bytearray(PACKET_LENGTH)
         data[0] = COMMAND_PREFIX
         data[3] = 0x0B
-        data[4] = min(CUSTOM_RGB_CHUNK, len(rgb_data) - offset)
+        data[4] = CUSTOM_RGB_CHUNK
         absolute_offset = CUSTOM_RGB_BASE_OFFSET + offset
         data[5] = absolute_offset & 0xFF
         data[6] = absolute_offset >> 8
