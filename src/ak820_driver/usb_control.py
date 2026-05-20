@@ -75,14 +75,22 @@ class UsbControlTransport:
             raise HidrawError("USB control transport is not open")
         if len(packet) != PACKET_LENGTH:
             raise ValueError(f"HID packet must be {PACKET_LENGTH} bytes, got {len(packet)}")
-        written = self.device.ctrl_transfer(
-            0x21,  # host-to-device, class, interface
-            0x09,  # SET_REPORT
-            0x0200 | packet[0],
-            self.interface,
-            packet,
-            timeout=1000,
-        )
+        try:
+            written = self.device.ctrl_transfer(
+                0x21,  # host-to-device, class, interface
+                0x09,  # SET_REPORT
+                0x0200 | packet[0],
+                self.interface,
+                packet,
+                timeout=1000,
+            )
+        except self.usb_core.USBError as exc:
+            if getattr(exc, "errno", None) == 16 and not self.detach_kernel:
+                raise HidrawError(
+                    "USB interface занят usbhid. Для libusb нужен --detach-kernel; "
+                    "после команды может потребоваться переподключить клавиатуру."
+                ) from exc
+            raise
         if written != len(packet):
             raise HidrawError(f"USB control transfer wrote {written} of {len(packet)} bytes")
 
