@@ -112,6 +112,7 @@ def build_parser() -> argparse.ArgumentParser:
     replay_parser.add_argument("pcapng", type=Path)
     replay_parser.add_argument("--usb-control", action="store_true", help="send via libusb SET_REPORT control transfers")
     replay_parser.add_argument("--interface", type=int, default=1, help="USB interface for --usb-control")
+    replay_parser.add_argument("--detach-kernel", action="store_true", help="detach kernel HID driver before --usb-control")
     replay_parser.add_argument("--limit", type=int, help="send only the first N matching reports")
     replay_parser.add_argument("--dry-run", action="store_true")
 
@@ -121,6 +122,7 @@ def build_parser() -> argparse.ArgumentParser:
     paint_parser.add_argument("--base", choices=["off", "white"], default="off")
     paint_parser.add_argument("--usb-control", action="store_true", help="send via libusb SET_REPORT control transfers")
     paint_parser.add_argument("--interface", type=int, default=1, help="USB interface for --usb-control")
+    paint_parser.add_argument("--detach-kernel", action="store_true", help="detach kernel HID driver before --usb-control")
     paint_parser.add_argument("--dry-run", action="store_true")
 
     scan_parser = subparsers.add_parser("scan-index", help="light each RGB slot one-by-one for mapping")
@@ -208,7 +210,7 @@ def _replay_pcap(args: argparse.Namespace) -> int:
     if args.usb_control:
         from .usb_control import send_reports
 
-        result = send_reports(reports, interface=args.interface)
+        result = send_reports(reports, interface=args.interface, detach_kernel=args.detach_kernel)
         print(f"sent {result.packets_sent} USB control packets via bus={result.bus} address={result.address}")
         return 0
     result = AK820Controller(args.hidraw, transport=args.transport)._send_sequence(reports)
@@ -232,7 +234,7 @@ def _paint_index(args: argparse.Namespace) -> int:
     if args.usb_control:
         from .usb_control import send_reports
 
-        result = send_reports(packets, interface=args.interface)
+        result = send_reports(packets, interface=args.interface, detach_kernel=args.detach_kernel)
         print(f"painted index {args.index}; sent {result.packets_sent} USB control packets")
         return 0
     result = AK820Controller(args.hidraw, transport=args.transport).set_custom_rgb(bytes(table))

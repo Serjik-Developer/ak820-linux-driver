@@ -13,7 +13,7 @@ class UsbControlResult:
 
 
 class UsbControlTransport:
-    def __init__(self, interface: int = 1):
+    def __init__(self, interface: int = 1, detach_kernel: bool = False):
         try:
             import usb.core
             import usb.util
@@ -22,6 +22,7 @@ class UsbControlTransport:
         self.usb_core = usb.core
         self.usb_util = usb.util
         self.interface = interface
+        self.detach_kernel = detach_kernel
         self.device = None
         self.detached = False
 
@@ -38,7 +39,7 @@ class UsbControlTransport:
             raise HidrawError("USB device 320f:505b не найден через libusb")
         self.device = device
         try:
-            if device.is_kernel_driver_active(self.interface):
+            if self.detach_kernel and device.is_kernel_driver_active(self.interface):
                 device.detach_kernel_driver(self.interface)
                 self.detached = True
         except (NotImplementedError, self.usb_core.USBError):
@@ -53,6 +54,11 @@ class UsbControlTransport:
             return
         try:
             self.usb_util.dispose_resources(self.device)
+            if self.detached:
+                try:
+                    self.device.attach_kernel_driver(self.interface)
+                except self.usb_core.USBError:
+                    pass
         finally:
             self.device = None
 
@@ -81,8 +87,8 @@ class UsbControlTransport:
             raise HidrawError(f"USB control transfer wrote {written} of {len(packet)} bytes")
 
 
-def send_reports(packets: list[bytes], interface: int = 1) -> UsbControlResult:
-    with UsbControlTransport(interface=interface) as transport:
+def send_reports(packets: list[bytes], interface: int = 1, detach_kernel: bool = False) -> UsbControlResult:
+    with UsbControlTransport(interface=interface, detach_kernel=detach_kernel) as transport:
         for packet in packets:
             transport.send_output_report(packet)
         return UsbControlResult(transport.bus, transport.address, len(packets))
