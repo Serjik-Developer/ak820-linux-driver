@@ -25,11 +25,6 @@ CUSTOM_RGB_ACTIVATE_PACKET = bytes.fromhex(
     "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 "
     "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
 )
-CUSTOM_RGB_APPLY_TAIL = bytes.fromhex(
-    "04 d6 03 06 1d 00 00 00 00 14 04 02 ff 00 00 99 ff 00 00 00 00 00 00 00 00 00 "
-    "01 00 ff 00 00 00 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 "
-    "00 00 00 00 00 00 00 00 00 00 00 00"
-)
 
 
 class LightingMode(IntEnum):
@@ -157,12 +152,11 @@ def custom_rgb_chunks(rgb_data: bytes) -> list[bytes]:
     return packets
 
 
-def custom_rgb_sequence(rgb_data: bytes, repeats: int = 3) -> list[bytes]:
+def custom_rgb_sequence(rgb_data: bytes, repeats: int = 1) -> list[bytes]:
     packets = [CUSTOM_RGB_ACTIVATE_PACKET]
     chunks = custom_rgb_chunks(rgb_data)
     for _ in range(repeats):
         packets.extend(chunks)
-    packets.extend([custom_rgb_start_packet(), CUSTOM_RGB_APPLY_TAIL, custom_rgb_finish_packet()])
     return packets
 
 
