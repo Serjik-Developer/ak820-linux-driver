@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from .controller import AK820Controller
 from .hidraw import HidrawError, list_hidraw_devices, packet_to_hex, read_report_descriptor
+from .pcapng import hid_reports_from_usbpcap
 from .protocol import (
     Direction,
     LightingMode,
@@ -15,6 +17,19 @@ from .protocol import (
     parse_rgb,
     sleep_sequence,
 )
+
+
+def _hex_packet(value: str) -> bytes:
+    text = value.replace(" ", "").replace(":", "").replace("-", "")
+    if len(text) % 2:
+        raise argparse.ArgumentTypeError("hex packet must contain complete bytes")
+    try:
+        data = bytes.fromhex(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+    if len(data) != 64:
+        raise argparse.ArgumentTypeError(f"raw HID packet must be 64 bytes, got {len(data)}")
+    return data
 
 
 def _enum_names(enum_type: type) -> list[str]:
@@ -85,6 +100,15 @@ def build_parser() -> argparse.ArgumentParser:
     sleep_parser.add_argument("timeout", type=_sleep_time)
     sleep_parser.add_argument("--dry-run", action="store_true")
 
+    raw_parser = subparsers.add_parser("raw", help="send one raw 64-byte HID report")
+    raw_parser.add_argument("packet", type=_hex_packet)
+    raw_parser.add_argument("--dry-run", action="store_true")
+
+    replay_parser = subparsers.add_parser("replay-pcap", help="replay 64-byte report_id 04 packets from USBPcap")
+    replay_parser.add_argument("pcapng", type=Path)
+    replay_parser.add_argument("--limit", type=int, help="send only the first N matching reports")
+    replay_parser.add_argument("--dry-run", action="store_true")
+
     return parser
 
 
@@ -138,6 +162,33 @@ def _sleep(args: argparse.Namespace) -> int:
     return 0
 
 
+def _raw(args: argparse.Namespace) -> int:
+    if args.dry_run:
+        _print_packets([args.packet])
+        return 0
+    result = AK820Controller(args.hidraw, transport=args.transport)._send_sequence([args.packet])
+    print(f"sent {result.packets_sent} packets via {result.device}")
+    return 0
+
+
+def _replay_pcap(args: argparse.Namespace) -> int:
+    reports = hid_reports_from_usbpcap(args.pcapng)
+    if args.limit is not None:
+        reports = reports[: args.limit]
+    if not reports:
+        print("no 64-byte report_id 04 HID reports found", file=sys.stderr)
+        return 1
+    if args.dry_run:
+        print(f"reports={len(reports)}")
+        _print_packets(reports[:10])
+        if len(reports) > 10:
+            print(f"... {len(reports) - 10} more")
+        return 0
+    result = AK820Controller(args.hidraw, transport=args.transport)._send_sequence(reports)
+    print(f"sent {result.packets_sent} packets via {result.device}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -157,6 +208,10 @@ def main(argv: list[str] | None = None) -> int:
             return _send_mode(args, LightingMode.off)
         if args.command == "sleep":
             return _sleep(args)
+        if args.command == "raw":
+            return _raw(args)
+        if args.command == "replay-pcap":
+            return _replay_pcap(args)
     except HidrawError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

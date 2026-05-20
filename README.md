@@ -38,11 +38,16 @@ not update immediately.
 sudo ./bin/ak820ctl mode breath --color 255,80,20 --brightness 3 --speed 2
 sudo ./bin/ak820ctl off
 sudo ./bin/ak820ctl sleep 30m
+./bin/ak820ctl replay-pcap ~/capture.pcapng
 ```
 
 Use `--hidraw /dev/hidrawN` when multiple compatible interfaces are present and
 you want to force a specific device. Use `--transport feature` or
 `--transport output` while probing protocol differences between AK820 variants.
+
+`replay-pcap` can replay 64-byte `report_id=04` packets captured from the
+official Windows tool through USBPcap. This is currently the confirmed path for
+the non-Pro `320f:505b` AK820 revision.
 
 ## Protocol status
 
