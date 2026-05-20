@@ -79,7 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--hidraw", help="force /dev/hidrawN instead of auto-detection")
     parser.add_argument(
         "--transport",
-        choices=["auto", "output", "feature"],
+        choices=["auto", "set-output", "output", "feature"],
         default="auto",
         help="HID report transport to use for writes",
     )

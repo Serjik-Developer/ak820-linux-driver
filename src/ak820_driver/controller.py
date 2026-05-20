@@ -38,6 +38,8 @@ class AK820Controller:
                     for packet in packets:
                         if self.transport == "output":
                             transport.send_output_report(packet)
+                        elif self.transport == "set-output":
+                            transport.set_output_report(packet)
                         elif self.transport == "feature":
                             transport.send_feature_report(packet)
                         else:
