@@ -1,0 +1,57 @@
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from .hidraw import HidrawDevice, HidrawError, HidrawTransport, list_hidraw_devices
+from .protocol import Direction, LightingMode, Rgb, SleepTime, mode_sequence, sleep_sequence
+
+
+@dataclass(frozen=True)
+class CommandResult:
+    device: Path
+    packets_sent: int
+
+
+class AK820Controller:
+    def __init__(self, hidraw_path: str | None = None, delay: float = 0.02):
+        self.hidraw_path = Path(hidraw_path) if hidraw_path else None
+        self.delay = delay
+
+    def _candidate_devices(self) -> list[HidrawDevice | Path]:
+        if self.hidraw_path:
+            return [self.hidraw_path]
+        devices = list_hidraw_devices()
+        if not devices:
+            raise HidrawError("AK820 320f:505b не найден в /sys/class/hidraw")
+        return devices
+
+    def _send_sequence(self, packets: list[bytes]) -> CommandResult:
+        errors: list[str] = []
+        for candidate in self._candidate_devices():
+            path = candidate.path if isinstance(candidate, HidrawDevice) else candidate
+            try:
+                with HidrawTransport(path) as transport:
+                    for packet in packets:
+                        transport.send_feature_report(packet)
+                        if self.delay:
+                            time.sleep(self.delay)
+                return CommandResult(device=path, packets_sent=len(packets))
+            except HidrawError as exc:
+                errors.append(str(exc))
+        raise HidrawError("Не удалось отправить команду ни через один hidraw: " + "; ".join(errors))
+
+    def set_mode(
+        self,
+        mode: LightingMode,
+        color: Rgb,
+        rainbow: bool,
+        brightness: int,
+        speed: int,
+        direction: Direction,
+    ) -> CommandResult:
+        return self._send_sequence(mode_sequence(mode, color, rainbow, brightness, speed, direction))
+
+    def set_sleep(self, sleep_time: SleepTime) -> CommandResult:
+        return self._send_sequence(sleep_sequence(sleep_time))

@@ -1,0 +1,161 @@
+from __future__ import annotations
+
+import argparse
+import sys
+
+from .controller import AK820Controller
+from .hidraw import HidrawError, list_hidraw_devices, packet_to_hex, read_report_descriptor
+from .protocol import (
+    Direction,
+    LightingMode,
+    Rgb,
+    SLEEP_ALIASES,
+    SleepTime,
+    mode_sequence,
+    parse_rgb,
+    sleep_sequence,
+)
+
+
+def _enum_names(enum_type: type) -> list[str]:
+    return [item.name.replace("_", "-") for item in enum_type]
+
+
+def _lighting_mode(value: str) -> LightingMode:
+    key = value.replace("-", "_")
+    try:
+        return LightingMode[key]
+    except KeyError as exc:
+        choices = ", ".join(_enum_names(LightingMode))
+        raise argparse.ArgumentTypeError(f"unknown mode '{value}', choices: {choices}") from exc
+
+
+def _direction(value: str) -> Direction:
+    key = value.replace("-", "_")
+    try:
+        return Direction[key]
+    except KeyError as exc:
+        choices = ", ".join(_enum_names(Direction))
+        raise argparse.ArgumentTypeError(f"unknown direction '{value}', choices: {choices}") from exc
+
+
+def _sleep_time(value: str) -> SleepTime:
+    key = value.lower().replace(" ", "")
+    try:
+        return SLEEP_ALIASES[key]
+    except KeyError as exc:
+        choices = ", ".join(sorted(SLEEP_ALIASES))
+        raise argparse.ArgumentTypeError(f"unknown sleep timeout '{value}', choices: {choices}") from exc
+
+
+def _color(value: str) -> Rgb:
+    try:
+        return parse_rgb(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="ak820ctl")
+    parser.add_argument("--hidraw", help="force /dev/hidrawN instead of auto-detection")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    subparsers.add_parser("devices", help="list detected AK820 hidraw devices")
+    subparsers.add_parser("dump-descriptor", help="print HID report descriptors as hex")
+
+    mode_parser = subparsers.add_parser("mode", help="set keyboard lighting mode")
+    mode_parser.add_argument("mode", type=_lighting_mode, choices=list(LightingMode))
+    mode_parser.add_argument("--color", type=_color, default=Rgb(255, 0, 0), help="'#rrggbb' or 'r,g,b'")
+    mode_parser.add_argument("--brightness", type=int, default=5, choices=range(0, 6))
+    mode_parser.add_argument("--speed", type=int, default=5, choices=range(0, 6))
+    mode_parser.add_argument("--direction", type=_direction, default=Direction.left, choices=list(Direction))
+    mode_parser.add_argument("--rainbow", action="store_true", help="use keyboard rainbow palette where mode supports it")
+    mode_parser.add_argument("--dry-run", action="store_true", help="print packets without sending them")
+
+    off_parser = subparsers.add_parser("off", help="turn lighting off")
+    off_parser.add_argument("--dry-run", action="store_true")
+
+    sleep_parser = subparsers.add_parser("sleep", help="set lighting sleep timeout")
+    sleep_parser.add_argument("timeout", type=_sleep_time)
+    sleep_parser.add_argument("--dry-run", action="store_true")
+
+    return parser
+
+
+def _print_packets(packets: list[bytes]) -> None:
+    for index, packet in enumerate(packets, start=1):
+        print(f"{index}: {packet_to_hex(packet)}")
+
+
+def _devices(args: argparse.Namespace) -> int:
+    devices = list_hidraw_devices()
+    if not devices:
+        print("AK820 320f:505b not found")
+        return 1
+    for device in devices:
+        print(f"{device.path} {device.interface} {device.name} {device.phys}")
+    return 0
+
+
+def _dump_descriptor(args: argparse.Namespace) -> int:
+    devices = list_hidraw_devices()
+    if args.hidraw:
+        devices = [device for device in devices if str(device.path) == args.hidraw]
+    if not devices:
+        print("AK820 hidraw device not found", file=sys.stderr)
+        return 1
+    for device in devices:
+        print(f"{device.path} {device.interface}")
+        print(packet_to_hex(read_report_descriptor(device)))
+    return 0
+
+
+def _send_mode(args: argparse.Namespace, mode: LightingMode) -> int:
+    packets = mode_sequence(mode, args.color, args.rainbow, args.brightness, args.speed, args.direction)
+    if args.dry_run:
+        _print_packets(packets)
+        return 0
+    result = AK820Controller(args.hidraw).set_mode(
+        mode, args.color, args.rainbow, args.brightness, args.speed, args.direction
+    )
+    print(f"sent {result.packets_sent} packets via {result.device}")
+    return 0
+
+
+def _sleep(args: argparse.Namespace) -> int:
+    packets = sleep_sequence(args.timeout)
+    if args.dry_run:
+        _print_packets(packets)
+        return 0
+    result = AK820Controller(args.hidraw).set_sleep(args.timeout)
+    print(f"sent {result.packets_sent} packets via {result.device}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "devices":
+            return _devices(args)
+        if args.command == "dump-descriptor":
+            return _dump_descriptor(args)
+        if args.command == "mode":
+            return _send_mode(args, args.mode)
+        if args.command == "off":
+            args.color = Rgb(0, 0, 0)
+            args.brightness = 0
+            args.speed = 0
+            args.direction = Direction.left
+            args.rainbow = False
+            return _send_mode(args, LightingMode.off)
+        if args.command == "sleep":
+            return _sleep(args)
+    except HidrawError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

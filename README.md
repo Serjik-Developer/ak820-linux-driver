@@ -11,10 +11,10 @@ speed, direction, rainbow flag, and LED sleep timeout.
 
 ```bash
 cd ~/Projects/ak820-linux-driver
-python3 -m ak820_driver.cli devices
-sudo python3 -m ak820_driver.cli mode static --color '#00aaff' --brightness 5
-sudo python3 -m ak820_driver.cli mode spectrum --speed 4 --rainbow
-sudo python3 -m ak820_driver.cli sleep 5m
+./bin/ak820ctl devices
+sudo ./bin/ak820ctl mode static --color '#00aaff' --brightness 5
+sudo ./bin/ak820ctl mode spectrum --speed 4 --rainbow
+sudo ./bin/ak820ctl sleep 5m
 ```
 
 Without udev rules, Fedora exposes `/dev/hidraw*` as `root:root 0600`, so write
@@ -33,11 +33,11 @@ not update immediately.
 ## Commands
 
 ```bash
-python3 -m ak820_driver.cli devices
-python3 -m ak820_driver.cli dump-descriptor
-sudo python3 -m ak820_driver.cli mode breath --color 255,80,20 --brightness 3 --speed 2
-sudo python3 -m ak820_driver.cli off
-sudo python3 -m ak820_driver.cli sleep 30m
+./bin/ak820ctl devices
+./bin/ak820ctl dump-descriptor
+sudo ./bin/ak820ctl mode breath --color 255,80,20 --brightness 3 --speed 2
+sudo ./bin/ak820ctl off
+sudo ./bin/ak820ctl sleep 30m
 ```
 
 Use `--hidraw /dev/hidrawN` when multiple compatible interfaces are present and

@@ -1,0 +1,157 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import IntEnum
+
+from .hidraw import PACKET_LENGTH
+
+COMMAND_PREFIX = 0x04
+START_COMMAND = 0x18
+FINISH_COMMAND = 0xF0
+MODE_COMMAND = 0x13
+SLEEP_COMMAND = 0x17
+
+MAX_BRIGHTNESS = 5
+MAX_SPEED = 5
+
+
+class LightingMode(IntEnum):
+    off = 0
+    static = 1
+    single_on = 2
+    single_off = 3
+    glittering = 4
+    falling = 5
+    colourful = 6
+    breath = 7
+    spectrum = 8
+    outward = 9
+    scrolling = 10
+    rolling = 11
+    rotating = 12
+    explode = 13
+    launch = 14
+    ripples = 15
+    flowing = 16
+    pulsating = 17
+    tilt = 18
+    shuttle = 19
+
+
+class Direction(IntEnum):
+    left = 0
+    up = 1
+    down = 2
+    right = 3
+
+
+class SleepTime(IntEnum):
+    none = 0
+    one_min = 1
+    five_min = 2
+    thirty_min = 3
+
+
+SLEEP_ALIASES = {
+    "none": SleepTime.none,
+    "off": SleepTime.none,
+    "0": SleepTime.none,
+    "1m": SleepTime.one_min,
+    "1min": SleepTime.one_min,
+    "5m": SleepTime.five_min,
+    "5min": SleepTime.five_min,
+    "30m": SleepTime.thirty_min,
+    "30min": SleepTime.thirty_min,
+}
+
+
+@dataclass(frozen=True)
+class Rgb:
+    red: int
+    green: int
+    blue: int
+
+    def __post_init__(self) -> None:
+        for channel in (self.red, self.green, self.blue):
+            if channel < 0 or channel > 255:
+                raise ValueError("RGB channels must be between 0 and 255")
+
+
+def parse_rgb(value: str) -> Rgb:
+    text = value.strip()
+    if text.startswith("#"):
+        text = text[1:]
+    if len(text) == 6 and all(char in "0123456789abcdefABCDEF" for char in text):
+        return Rgb(int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16))
+
+    parts = [part.strip() for part in value.split(",")]
+    if len(parts) != 3:
+        raise ValueError("color must be '#rrggbb' or 'r,g,b'")
+    return Rgb(*(int(part, 10) for part in parts))
+
+
+def _packet(*prefix: int) -> bytes:
+    data = bytearray(PACKET_LENGTH)
+    data[: len(prefix)] = bytes(prefix)
+    return bytes(data)
+
+
+START_PACKET = _packet(COMMAND_PREFIX, START_COMMAND, 0, 0, 0, 0, 0, 0, 1)
+FINISH_PACKET = _packet(COMMAND_PREFIX, FINISH_COMMAND, 0, 0, 0, 0, 0, 0, 1)
+START_MODE_PACKET = _packet(COMMAND_PREFIX, MODE_COMMAND, 0, 0, 0, 0, 0, 0, 1)
+START_SLEEP_PACKET = _packet(COMMAND_PREFIX, SLEEP_COMMAND, 1, 0, 0, 0, 0, 0, 1)
+
+
+def mode_packet(
+    mode: LightingMode,
+    color: Rgb,
+    rainbow: bool,
+    brightness: int,
+    speed: int,
+    direction: Direction,
+) -> bytes:
+    if brightness < 0 or brightness > MAX_BRIGHTNESS:
+        raise ValueError(f"brightness must be between 0 and {MAX_BRIGHTNESS}")
+    if speed < 0 or speed > MAX_SPEED:
+        raise ValueError(f"speed must be between 0 and {MAX_SPEED}")
+
+    data = bytearray(PACKET_LENGTH)
+    data[0] = int(mode)
+    data[1] = color.red
+    data[2] = color.green
+    data[3] = color.blue
+    data[8] = 1 if rainbow else 0
+    data[9] = brightness
+    data[10] = speed
+    data[11] = int(direction)
+    data[14] = 0x55
+    data[15] = 0xAA
+    return bytes(data)
+
+
+def mode_sequence(
+    mode: LightingMode,
+    color: Rgb,
+    rainbow: bool,
+    brightness: int,
+    speed: int,
+    direction: Direction,
+) -> list[bytes]:
+    return [
+        START_PACKET,
+        START_MODE_PACKET,
+        mode_packet(mode, color, rainbow, brightness, speed, direction),
+        FINISH_PACKET,
+    ]
+
+
+def sleep_packet(sleep_time: SleepTime) -> bytes:
+    data = bytearray(PACKET_LENGTH)
+    data[8] = int(sleep_time)
+    data[62] = 0xAA
+    data[63] = 0x55
+    return bytes(data)
+
+
+def sleep_sequence(sleep_time: SleepTime) -> list[bytes]:
+    return [START_PACKET, START_SLEEP_PACKET, sleep_packet(sleep_time)]
