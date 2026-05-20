@@ -17,6 +17,13 @@ CUSTOM_RGB_SLOTS = 128
 CUSTOM_RGB_BYTES = CUSTOM_RGB_SLOTS * 3
 CUSTOM_RGB_BASE_OFFSET = 0x0400
 CUSTOM_RGB_CHUNK = 0x38
+CUSTOM_RGB_REPORT_DATA = PACKET_LENGTH - 7
+CUSTOM_RGB_ACTIVATE_PACKET = bytes.fromhex(
+    "04 20 00 1a 06 00 00 ff 00 00 00 00 00 00 00 00 "
+    "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 "
+    "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 "
+    "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+)
 
 
 class LightingMode(IntEnum):
@@ -127,11 +134,11 @@ def custom_rgb_chunks(rgb_data: bytes) -> list[bytes]:
         raise ValueError(f"custom RGB table must be {CUSTOM_RGB_BYTES} bytes")
     packets: list[bytes] = []
     for offset in range(0, len(rgb_data), CUSTOM_RGB_CHUNK):
-        chunk = rgb_data[offset : offset + CUSTOM_RGB_CHUNK]
+        chunk = rgb_data[offset : offset + CUSTOM_RGB_REPORT_DATA]
         data = bytearray(PACKET_LENGTH)
         data[0] = COMMAND_PREFIX
         data[3] = 0x0B
-        data[4] = len(chunk)
+        data[4] = min(CUSTOM_RGB_CHUNK, len(rgb_data) - offset)
         absolute_offset = CUSTOM_RGB_BASE_OFFSET + offset
         data[5] = absolute_offset & 0xFF
         data[6] = absolute_offset >> 8
@@ -143,8 +150,12 @@ def custom_rgb_chunks(rgb_data: bytes) -> list[bytes]:
     return packets
 
 
-def custom_rgb_sequence(rgb_data: bytes) -> list[bytes]:
-    return [custom_rgb_start_packet(), *custom_rgb_chunks(rgb_data), custom_rgb_finish_packet()]
+def custom_rgb_sequence(rgb_data: bytes, repeats: int = 3) -> list[bytes]:
+    packets = [CUSTOM_RGB_ACTIVATE_PACKET]
+    chunks = custom_rgb_chunks(rgb_data)
+    for _ in range(repeats):
+        packets.extend(chunks)
+    return packets
 
 
 def empty_custom_rgb_table() -> bytearray:
