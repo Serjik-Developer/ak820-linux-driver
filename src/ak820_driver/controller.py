@@ -34,7 +34,7 @@ class AK820Controller:
             try:
                 with HidrawTransport(path) as transport:
                     for packet in packets:
-                        transport.send_feature_report(packet)
+                        transport.send_report(packet)
                         if self.delay:
                             time.sleep(self.delay)
                 return CommandResult(device=path, packets_sent=len(packets))

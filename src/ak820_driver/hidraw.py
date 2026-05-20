@@ -144,14 +144,37 @@ class HidrawTransport:
             os.close(self._fd)
             self._fd = None
 
+    def send_output_report(self, packet: bytes) -> None:
+        if self._fd is None:
+            raise HidrawError("hidraw transport is not open")
+        if len(packet) != PACKET_LENGTH:
+            raise ValueError(f"HID packet must be {PACKET_LENGTH} bytes, got {len(packet)}")
+        try:
+            written = os.write(self._fd, packet)
+        except OSError as exc:
+            if exc.errno in {errno.EINVAL, errno.EPIPE, errno.ENODEV, errno.EIO}:
+                raise HidrawError(f"{self.path} не принял HID output report: {exc.strerror}") from exc
+            raise
+        if written != len(packet):
+            raise HidrawError(f"{self.path} записал только {written} из {len(packet)} байт")
+
     def send_feature_report(self, packet: bytes) -> None:
         if self._fd is None:
             raise HidrawError("hidraw transport is not open")
         if len(packet) != PACKET_LENGTH:
-            raise ValueError(f"feature packet must be {PACKET_LENGTH} bytes, got {len(packet)}")
+            raise ValueError(f"HID packet must be {PACKET_LENGTH} bytes, got {len(packet)}")
         try:
             fcntl.ioctl(self._fd, hid_set_feature(len(packet)), bytearray(packet), True)
         except OSError as exc:
             if exc.errno in {errno.EINVAL, errno.EPIPE, errno.ENODEV, errno.EIO}:
                 raise HidrawError(f"{self.path} не принял HID feature report: {exc.strerror}") from exc
             raise
+
+    def send_report(self, packet: bytes) -> None:
+        try:
+            self.send_output_report(packet)
+        except HidrawError as output_error:
+            try:
+                self.send_feature_report(packet)
+            except HidrawError as feature_error:
+                raise HidrawError(f"{output_error}; {feature_error}") from feature_error

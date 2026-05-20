@@ -1,7 +1,7 @@
 # AK820 Linux Driver
 
 Userspace Linux controller for the Ajazz / Evision AK820 keyboard (`320f:505b`).
-It talks to the keyboard over `hidraw` feature reports, so no kernel module is
+It talks to the keyboard over `hidraw` HID reports, so no kernel module is
 needed.
 
 The first supported surface is RGB mode control: mode, RGB color, brightness,
