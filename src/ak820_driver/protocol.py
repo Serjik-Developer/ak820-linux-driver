@@ -17,7 +17,7 @@ CUSTOM_RGB_SLOTS = 128
 CUSTOM_RGB_BYTES = CUSTOM_RGB_SLOTS * 3
 CUSTOM_RGB_BASE_OFFSET = 0x0400
 CUSTOM_RGB_CHUNK = 0x38
-CUSTOM_RGB_REPORT_DATA = PACKET_LENGTH - 7
+CUSTOM_RGB_REPORT_DATA = PACKET_LENGTH - 8
 CUSTOM_RGB_PAYLOAD_BYTES = CUSTOM_RGB_CHUNK * 7
 CUSTOM_RGB_ACTIVATE_PACKET = bytes.fromhex(
     "04 20 00 1a 06 00 00 00 00 00 00 00 00 00 00 00 "
@@ -145,7 +145,7 @@ def custom_rgb_chunks(rgb_data: bytes) -> list[bytes]:
         absolute_offset = CUSTOM_RGB_BASE_OFFSET + offset
         data[5] = absolute_offset & 0xFF
         data[6] = absolute_offset >> 8
-        data[7 : 7 + len(chunk)] = chunk
+        data[8 : 8 + len(chunk)] = chunk
         checksum = sum(data[3:]) & 0xFFFF
         data[1] = checksum & 0xFF
         data[2] = checksum >> 8
