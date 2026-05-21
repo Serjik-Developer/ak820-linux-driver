@@ -65,5 +65,5 @@ class AK820Controller:
     def set_sleep(self, sleep_time: SleepTime) -> CommandResult:
         return self._send_sequence(sleep_sequence(sleep_time))
 
-    def set_custom_rgb(self, rgb_data: bytes) -> CommandResult:
-        return self._send_sequence(custom_rgb_sequence(rgb_data))
+    def set_custom_rgb(self, rgb_data: bytes, apply_color: Rgb = Rgb(255, 0, 0)) -> CommandResult:
+        return self._send_sequence(custom_rgb_sequence(rgb_data, apply_color=apply_color))

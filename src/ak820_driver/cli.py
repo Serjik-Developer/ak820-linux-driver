@@ -253,7 +253,7 @@ def _base_table(kind: str) -> bytearray:
 def _paint_index(args: argparse.Namespace) -> int:
     table = _base_table(args.base)
     set_rgb_slot(table, args.index, args.color)
-    packets = custom_rgb_sequence(bytes(table))
+    packets = custom_rgb_sequence(bytes(table), apply_color=args.color)
     if args.dry_run:
         _print_packets(packets)
         return 0
@@ -289,7 +289,7 @@ def _scan_index(args: argparse.Namespace) -> int:
     for index in range(args.start, args.end + 1):
         table = _base_table(args.base)
         set_rgb_slot(table, index, args.color)
-        result = controller.set_custom_rgb(bytes(table))
+        result = controller.set_custom_rgb(bytes(table), apply_color=args.color)
         print(f"index {index} via {result.device}", flush=True)
         time.sleep(args.delay)
     return 0

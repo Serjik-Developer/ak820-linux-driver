@@ -130,6 +130,46 @@ def custom_rgb_finish_packet() -> bytes:
     return checksummed_report(0x02)
 
 
+def custom_rgb_apply_packet(color: Rgb) -> bytes:
+    # Captured from the Windows driver around custom per-key table writes. The
+    # 0x14 field is the custom-lighting mode, and bytes 7..9 mirror the edited
+    # color selected in the UI before the table is committed.
+    payload = bytes(
+        (
+            0x00,
+            0x00,
+            0x14,
+            0x04,
+            0x02,
+            0xFF,
+            0x00,
+            color.red,
+            color.green,
+            color.blue,
+            0x00,
+            0x00,
+            0x00,
+            0x00,
+            0x00,
+            0x00,
+            0x00,
+            0x00,
+            0x00,
+            0x01,
+            0x00,
+            0xFF,
+            0x00,
+            0x00,
+            0x00,
+            0x00,
+            0x02,
+            0x00,
+            0x00,
+        )
+    )
+    return checksummed_report(0x06, payload)
+
+
 def custom_rgb_chunks(rgb_data: bytes) -> list[bytes]:
     if len(rgb_data) != CUSTOM_RGB_BYTES:
         raise ValueError(f"custom RGB table must be {CUSTOM_RGB_BYTES} bytes")
@@ -153,11 +193,15 @@ def custom_rgb_chunks(rgb_data: bytes) -> list[bytes]:
     return packets
 
 
-def custom_rgb_sequence(rgb_data: bytes, repeats: int = 1) -> list[bytes]:
+def custom_rgb_sequence(rgb_data: bytes, apply_color: Rgb = Rgb(255, 0, 0), repeats: int = 1) -> list[bytes]:
     packets = [CUSTOM_RGB_ACTIVATE_PACKET]
     chunks = custom_rgb_chunks(rgb_data)
     for _ in range(repeats):
         packets.extend(chunks)
+    packets.extend((custom_rgb_start_packet(), custom_rgb_apply_packet(apply_color), custom_rgb_finish_packet()))
+    packets.extend(chunks)
+    packets.extend(chunks)
+    packets.append(CUSTOM_RGB_ACTIVATE_PACKET)
     return packets
 
 
