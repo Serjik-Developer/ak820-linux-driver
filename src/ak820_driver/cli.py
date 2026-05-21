@@ -117,6 +117,12 @@ def build_parser() -> argparse.ArgumentParser:
     replay_parser.add_argument("--interface", type=int, default=1, help="USB interface for --usb-control")
     replay_parser.add_argument("--detach-kernel", action="store_true", help="detach kernel HID driver before --usb-control")
     replay_parser.add_argument("--disconnect-claim", action="store_true", help="temporarily disconnect usbhid before --usbfs-control")
+    replay_parser.add_argument(
+        "--pcap-source",
+        choices=["auto", "control", "interrupt"],
+        default="auto",
+        help="which USBPcap payloads to replay",
+    )
     replay_parser.add_argument("--limit", type=int, help="send only the first N matching reports")
     replay_parser.add_argument("--dry-run", action="store_true")
 
@@ -203,7 +209,7 @@ def _raw(args: argparse.Namespace) -> int:
 
 
 def _replay_pcap(args: argparse.Namespace) -> int:
-    reports = hid_reports_from_usbpcap(args.pcapng)
+    reports = hid_reports_from_usbpcap(args.pcapng, source=args.pcap_source)
     if args.limit is not None:
         reports = reports[: args.limit]
     if not reports:

@@ -55,7 +55,12 @@ def usbpcap_payload(packet: bytes) -> bytes | None:
     return packet[header_len:]
 
 
-def hid_reports_from_usbpcap(path: Path, report_id: int = 0x04, report_len: int = 64) -> list[bytes]:
+def hid_reports_from_usbpcap(
+    path: Path,
+    report_id: int = 0x04,
+    report_len: int = 64,
+    source: str = "auto",
+) -> list[bytes]:
     control_reports: list[bytes] = []
     interrupt_reports: list[bytes] = []
     for packet in packets(path):
@@ -72,4 +77,8 @@ def hid_reports_from_usbpcap(path: Path, report_id: int = 0x04, report_len: int 
             control_reports.append(payload[8:])
         elif len(payload) == report_len and payload[0] == report_id:
             interrupt_reports.append(payload)
+    if source == "control":
+        return control_reports
+    if source == "interrupt":
+        return interrupt_reports
     return control_reports or interrupt_reports
