@@ -114,6 +114,7 @@ def build_parser() -> argparse.ArgumentParser:
     replay_parser.add_argument("--usbfs-control", action="store_true", help="send via /dev/bus/usb USBDEVFS_CONTROL ioctl")
     replay_parser.add_argument("--interface", type=int, default=1, help="USB interface for --usb-control")
     replay_parser.add_argument("--detach-kernel", action="store_true", help="detach kernel HID driver before --usb-control")
+    replay_parser.add_argument("--disconnect-claim", action="store_true", help="temporarily disconnect usbhid before --usbfs-control")
     replay_parser.add_argument("--limit", type=int, help="send only the first N matching reports")
     replay_parser.add_argument("--dry-run", action="store_true")
 
@@ -125,6 +126,7 @@ def build_parser() -> argparse.ArgumentParser:
     paint_parser.add_argument("--usbfs-control", action="store_true", help="send via /dev/bus/usb USBDEVFS_CONTROL ioctl")
     paint_parser.add_argument("--interface", type=int, default=1, help="USB interface for --usb-control")
     paint_parser.add_argument("--detach-kernel", action="store_true", help="detach kernel HID driver before --usb-control")
+    paint_parser.add_argument("--disconnect-claim", action="store_true", help="temporarily disconnect usbhid before --usbfs-control")
     paint_parser.add_argument("--dry-run", action="store_true")
 
     scan_parser = subparsers.add_parser("scan-index", help="light each RGB slot one-by-one for mapping")
@@ -218,7 +220,7 @@ def _replay_pcap(args: argparse.Namespace) -> int:
     if args.usbfs_control:
         from .usbfs_control import send_reports
 
-        result = send_reports(reports, interface=args.interface)
+        result = send_reports(reports, interface=args.interface, disconnect_claim=args.disconnect_claim)
         print(f"sent {result.packets_sent} usbfs control packets via {result.path}")
         return 0
     result = AK820Controller(args.hidraw, transport=args.transport)._send_sequence(reports)
@@ -248,7 +250,7 @@ def _paint_index(args: argparse.Namespace) -> int:
     if args.usbfs_control:
         from .usbfs_control import send_reports
 
-        result = send_reports(packets, interface=args.interface)
+        result = send_reports(packets, interface=args.interface, disconnect_claim=args.disconnect_claim)
         print(f"painted index {args.index}; sent {result.packets_sent} usbfs control packets")
         return 0
     result = AK820Controller(args.hidraw, transport=args.transport).set_custom_rgb(bytes(table))

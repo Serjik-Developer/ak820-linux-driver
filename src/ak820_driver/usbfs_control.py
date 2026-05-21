@@ -17,6 +17,8 @@ _IOC_SIZESHIFT = _IOC_TYPESHIFT + _IOC_TYPEBITS
 _IOC_DIRSHIFT = _IOC_SIZESHIFT + _IOC_SIZEBITS
 _IOC_READ = 2
 _IOC_WRITE = 1
+USBDEVFS_MAXDRIVERNAME = 255
+USBDEVFS_DISCONNECT_CLAIM_IF_DRIVER = 0x01
 
 
 class UsbdevfsCtrlTransfer(ctypes.Structure):
@@ -31,12 +33,28 @@ class UsbdevfsCtrlTransfer(ctypes.Structure):
     ]
 
 
-USBDEVFS_CONTROL = (
-    ((_IOC_READ | _IOC_WRITE) << _IOC_DIRSHIFT)
-    | (ord("U") << _IOC_TYPESHIFT)
-    | (0 << _IOC_NRSHIFT)
-    | (ctypes.sizeof(UsbdevfsCtrlTransfer) << _IOC_SIZESHIFT)
-)
+class UsbdevfsDisconnectClaim(ctypes.Structure):
+    _fields_ = [
+        ("interface", ctypes.c_uint),
+        ("flags", ctypes.c_uint),
+        ("driver", ctypes.c_char * (USBDEVFS_MAXDRIVERNAME + 1)),
+    ]
+
+
+def _ioc(direction: int, number: int, size: int = 0) -> int:
+    return (
+        (direction << _IOC_DIRSHIFT)
+        | (ord("U") << _IOC_TYPESHIFT)
+        | (number << _IOC_NRSHIFT)
+        | (size << _IOC_SIZESHIFT)
+    )
+
+
+USBDEVFS_CONTROL = _ioc(_IOC_READ | _IOC_WRITE, 0, ctypes.sizeof(UsbdevfsCtrlTransfer))
+USBDEVFS_CLAIMINTERFACE = _ioc(_IOC_READ, 15, ctypes.sizeof(ctypes.c_uint))
+USBDEVFS_RELEASEINTERFACE = _ioc(_IOC_READ, 16, ctypes.sizeof(ctypes.c_uint))
+USBDEVFS_CONNECT = _ioc(0, 23)
+USBDEVFS_DISCONNECT_CLAIM = _ioc(_IOC_READ, 27, ctypes.sizeof(UsbdevfsDisconnectClaim))
 
 
 @dataclass(frozen=True)
@@ -56,10 +74,25 @@ def find_usbfs_path() -> Path:
     return Path(f"/dev/bus/usb/{device.bus:03d}/{device.address:03d}")
 
 
-def send_reports(packets: list[bytes], interface: int = 1, path: Path | None = None) -> UsbfsResult:
+def send_reports(
+    packets: list[bytes],
+    interface: int = 1,
+    path: Path | None = None,
+    disconnect_claim: bool = False,
+) -> UsbfsResult:
     usb_path = path or find_usbfs_path()
     fd = os.open(usb_path, os.O_RDWR | os.O_CLOEXEC)
+    claimed = False
     try:
+        if disconnect_claim:
+            claim = UsbdevfsDisconnectClaim(
+                interface=interface,
+                flags=USBDEVFS_DISCONNECT_CLAIM_IF_DRIVER,
+                driver=b"usbhid",
+            )
+            fcntl.ioctl(fd, USBDEVFS_DISCONNECT_CLAIM, claim)
+            fcntl.ioctl(fd, USBDEVFS_CLAIMINTERFACE, ctypes.c_uint(interface))
+            claimed = True
         for packet in packets:
             if len(packet) != PACKET_LENGTH:
                 raise ValueError(f"HID packet must be {PACKET_LENGTH} bytes, got {len(packet)}")
@@ -76,4 +109,13 @@ def send_reports(packets: list[bytes], interface: int = 1, path: Path | None = N
             fcntl.ioctl(fd, USBDEVFS_CONTROL, transfer)
         return UsbfsResult(usb_path, len(packets))
     finally:
+        if claimed:
+            try:
+                fcntl.ioctl(fd, USBDEVFS_RELEASEINTERFACE, ctypes.c_uint(interface))
+            except OSError:
+                pass
+            try:
+                fcntl.ioctl(fd, USBDEVFS_CONNECT, 0)
+            except OSError:
+                pass
         os.close(fd)
