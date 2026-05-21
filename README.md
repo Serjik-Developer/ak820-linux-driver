@@ -40,6 +40,8 @@ sudo ./bin/ak820ctl off
 sudo ./bin/ak820ctl sleep 30m
 ./bin/ak820ctl replay-pcap ~/capture.pcapng
 ./bin/ak820ctl paint-index 12 '#ff0000'
+./bin/ak820ctl paint-key esc '#ff0000' --base white
+./bin/ak820ctl keymap --all
 ./bin/ak820ctl scan-index --start 0 --end 20 --color '#00ff00'
 ```
 
@@ -55,10 +57,35 @@ The custom RGB table is 128 RGB slots at keyboard memory offset `0x0400`.
 `paint-index` writes a generated full table; `scan-index` helps map slot numbers
 to physical keys.
 
+Known mapping from the first scan pass:
+
+```text
+0 esc
+1 grave
+2 tab
+3 caps-lock
+4 left-shift
+5 left-ctrl
+6 unknown
+7 unknown
+8 f1
+9 1
+10 q
+11 a
+12 unknown
+13 left-win
+14 unknown
+15 unknown
+16 f2
+17 2
+18 w
+19 s
+20 z
+```
+
 ## Protocol status
 
 The RGB packet layout is based on reverse-engineered AK820 Pro HID traffic. Your
 keyboard reports as `Evision AK820` with VID/PID `320f:505b`; the command shape
-is compatible enough to try, but this project intentionally keeps all commands
-small and scoped. Per-key RGB, macro programming, and LCD/image upload are not
-implemented yet.
+is compatible enough for custom per-key RGB writes. Macro programming and
+LCD/image upload are not implemented yet.
