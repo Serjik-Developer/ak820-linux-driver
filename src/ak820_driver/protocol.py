@@ -137,10 +137,11 @@ def custom_rgb_chunks(rgb_data: bytes) -> list[bytes]:
     packets: list[bytes] = []
     for offset in range(0, CUSTOM_RGB_PAYLOAD_BYTES, CUSTOM_RGB_CHUNK):
         chunk = padded_rgb_data[offset : offset + CUSTOM_RGB_REPORT_DATA]
+        chunk_size = min(CUSTOM_RGB_CHUNK, CUSTOM_RGB_BYTES - offset)
         data = bytearray(PACKET_LENGTH)
         data[0] = COMMAND_PREFIX
         data[3] = 0x0B
-        data[4] = CUSTOM_RGB_CHUNK
+        data[4] = chunk_size
         absolute_offset = CUSTOM_RGB_BASE_OFFSET + offset
         data[5] = absolute_offset & 0xFF
         data[6] = absolute_offset >> 8
