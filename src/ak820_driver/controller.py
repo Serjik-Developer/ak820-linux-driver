@@ -27,7 +27,7 @@ class AK820Controller:
         devices = list_hidraw_devices()
         if not devices:
             raise HidrawError("AK820 320f:505b не найден в /sys/class/hidraw")
-        return devices
+        return sorted(devices, key=lambda device: (not device.phys.endswith("/input1"), device.path.name))
 
     def _send_sequence(self, packets: list[bytes]) -> CommandResult:
         errors: list[str] = []
