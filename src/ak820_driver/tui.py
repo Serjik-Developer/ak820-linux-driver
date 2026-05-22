@@ -277,7 +277,13 @@ class KeyboardStudio:
         self.status = f"Running {value}; press any key to stop"
         if value in HARDWARE_ANIMATIONS:
             try:
-                result = self.controller.set_evision_light(HARDWARE_ANIMATIONS[value], Rgb(255, 0, 0), brightness=4, speed=2)
+                effect = HARDWARE_ANIMATIONS[value]
+                result = self.controller.set_evision_light(
+                    effect.mode,
+                    effect.color,
+                    brightness=effect.brightness,
+                    speed=effect.speed,
+                )
                 self.status = f"Hardware {value} via {result.device}"
             except Exception as exc:
                 self.status = f"Animation failed: {exc}"

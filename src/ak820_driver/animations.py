@@ -9,31 +9,49 @@ from .protocol import CUSTOM_RGB_SLOTS, Rgb, set_rgb_slot
 from .layout import layout_boxes
 
 SOFTWARE_ANIMATION_NAMES = ("rainbow", "wave", "ripple", "scanner", "pulse")
+
+
+@dataclass(frozen=True)
+class HardwareEffect:
+    mode: int
+    color: Rgb = Rgb(255, 0, 0)
+    brightness: int = 4
+    speed: int = 2
+
+
 HARDWARE_ANIMATIONS = {
-    "wave": 1,
-    "cloud": 2,
-    "vortex": 3,
-    "mix-color": 4,
-    "breath": 5,
-    "static": 6,
-    "reaction": 7,
-    "stone": 8,
-    "traverse": 9,
-    "stars": 10,
-    "firework": 11,
-    "roll": 12,
-    "wave-bar": 13,
-    "cartoon": 14,
-    "rain": 15,
-    "scan": 16,
-    "zzcc": 17,
-    "speed": 18,
-    "smooth-wave": 1,
-    "spectrum": 4,
-    "flowing": 9,
-    "ripples": 7,
-    "rolling": 12,
-    "pulsating": 18,
+    "wave": HardwareEffect(1),
+    "cloud": HardwareEffect(2),
+    "vortex": HardwareEffect(3),
+    "mix-color": HardwareEffect(4),
+    "breath": HardwareEffect(5),
+    "static": HardwareEffect(6),
+    "reaction": HardwareEffect(7),
+    "stone": HardwareEffect(8),
+    "traverse": HardwareEffect(9),
+    "stars": HardwareEffect(10),
+    "firework": HardwareEffect(11),
+    "roll": HardwareEffect(12),
+    "wave-bar": HardwareEffect(13),
+    "cartoon": HardwareEffect(14),
+    "rain": HardwareEffect(15),
+    "scan": HardwareEffect(16),
+    "zzcc": HardwareEffect(17),
+    "speed": HardwareEffect(18),
+    "smooth-wave": HardwareEffect(1, Rgb(0, 180, 255), brightness=5, speed=2),
+    "spectrum": HardwareEffect(4, Rgb(255, 0, 255), brightness=5, speed=3),
+    "flowing": HardwareEffect(9, Rgb(0, 255, 255), brightness=5, speed=2),
+    "ripples": HardwareEffect(7, Rgb(0, 120, 255), brightness=5, speed=2),
+    "rolling": HardwareEffect(12, Rgb(255, 114, 0), brightness=5, speed=2),
+    "pulsating": HardwareEffect(18, Rgb(0, 255, 120), brightness=5, speed=1),
+    "aurora": HardwareEffect(1, Rgb(0, 255, 190), brightness=5, speed=1),
+    "cyberpunk": HardwareEffect(4, Rgb(255, 0, 180), brightness=5, speed=3),
+    "matrix": HardwareEffect(15, Rgb(0, 255, 80), brightness=4, speed=2),
+    "ember": HardwareEffect(11, Rgb(255, 70, 0), brightness=5, speed=2),
+    "ocean": HardwareEffect(9, Rgb(0, 90, 255), brightness=5, speed=1),
+    "ice-scan": HardwareEffect(16, Rgb(150, 230, 255), brightness=5, speed=2),
+    "violet-stars": HardwareEffect(10, Rgb(150, 0, 255), brightness=5, speed=2),
+    "sunset-roll": HardwareEffect(12, Rgb(255, 95, 30), brightness=5, speed=1),
 }
 ANIMATION_NAMES = tuple(dict.fromkeys(SOFTWARE_ANIMATION_NAMES + tuple(HARDWARE_ANIMATIONS)))
 

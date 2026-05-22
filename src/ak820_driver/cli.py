@@ -456,12 +456,12 @@ def _animate(args: argparse.Namespace) -> int:
             print(f"error: hardware engine effect must be one of: {choices}", file=sys.stderr)
             return 2
         controller = AK820Controller(args.hidraw, delay=args.packet_delay, transport=args.transport)
-        mode = HARDWARE_ANIMATIONS[args.effect]
+        effect = HARDWARE_ANIMATIONS[args.effect]
         if args.dry_run:
-            _print_packets(evision_light_sequence(mode, Rgb(255, 0, 0), brightness=4, speed=2))
+            _print_packets(evision_light_sequence(effect.mode, effect.color, brightness=effect.brightness, speed=effect.speed))
             return 0
-        result = controller.set_evision_light(mode, Rgb(255, 0, 0), brightness=4, speed=2)
-        print(f"hardware animation={args.effect} mode={mode}; sent {result.packets_sent} packets via {result.device}")
+        result = controller.set_evision_light(effect.mode, effect.color, brightness=effect.brightness, speed=effect.speed)
+        print(f"hardware animation={args.effect} mode={effect.mode}; sent {result.packets_sent} packets via {result.device}")
         if args.duration > 0:
             time.sleep(args.duration)
         return 0

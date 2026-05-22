@@ -85,6 +85,11 @@ do not flicker. By default `wave` uses the hardware effect; use
 update the custom RGB table; if a keyboard revision needs the old behavior, use
 `--stream full`.
 
+Named hardware presets such as `aurora`, `cyberpunk`, `matrix`, `ember`,
+`ocean`, `ice-scan`, `violet-stars`, and `sunset-roll` combine a firmware effect
+with a chosen color, brightness, and speed. They are still hardware-driven, so
+they avoid the custom-table flicker.
+
 Known mapping from the first scan pass:
 
 ```text
