@@ -34,6 +34,7 @@ not update immediately.
 
 ```bash
 ./bin/ak820ctl devices
+./bin/ak820ctl input-devices
 ./bin/ak820ctl dump-descriptor
 sudo ./bin/ak820ctl mode breath --color 255,80,20 --brightness 3 --speed 2
 sudo ./bin/ak820ctl off
@@ -44,6 +45,7 @@ sudo ./bin/ak820ctl sleep 30m
 ./bin/ak820ctl keymap --all
 ./bin/ak820ctl scan-index --start 0 --end 20 --color '#00ff00'
 ./bin/ak820ctl scan-keys --delay 2
+sudo ./bin/ak820ctl listen-keys --pressed
 ```
 
 Use `--hidraw /dev/hidrawN` when multiple compatible interfaces are present and
@@ -58,6 +60,12 @@ The custom RGB table is 128 RGB slots at keyboard memory offset `0x0400`.
 `paint-index` writes a generated full table; `scan-index` helps map slot numbers
 to physical keys. `scan-keys` walks only known mapped keys and prints the key
 name while lighting it, which is useful for verification.
+
+`listen-keys` reads Linux evdev input events from the AK820 keyboard interface
+without grabbing the device, so normal typing continues. Use `--release` to also
+show key releases, `--hold` for autorepeat events, and `--event /dev/input/eventN`
+if auto-detection chooses the wrong interface. `input-devices` prints the event
+nodes and marks AK820 devices.
 
 Known mapping from the first scan pass:
 

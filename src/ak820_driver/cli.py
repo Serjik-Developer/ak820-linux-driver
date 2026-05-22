@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .controller import AK820Controller
 from .hidraw import HidrawError, list_hidraw_devices, packet_to_hex, read_report_descriptor
+from .input_events import find_keyboard, input_devices, read_key_events
 from .keymap import INDEX_TO_KEY, key_index
 from .pcapng import hid_reports_from_usbpcap
 from .protocol import (
@@ -94,6 +95,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     subparsers.add_parser("devices", help="list detected AK820 hidraw devices")
+    subparsers.add_parser("input-devices", help="list /dev/input event devices")
     subparsers.add_parser("dump-descriptor", help="print HID report descriptors as hex")
 
     mode_parser = subparsers.add_parser("mode", help="set keyboard lighting mode")
@@ -171,6 +173,13 @@ def build_parser() -> argparse.ArgumentParser:
     scan_keys_parser.add_argument("--end", type=int, default=CUSTOM_RGB_SLOTS - 1, choices=range(CUSTOM_RGB_SLOTS))
     scan_keys_parser.add_argument("--dry-run", action="store_true")
 
+    listen_parser = subparsers.add_parser("listen-keys", help="print keys pressed on the AK820 input device")
+    listen_parser.add_argument("--event", help="force /dev/input/eventN instead of auto-detection")
+    listen_parser.add_argument("--release", action="store_true", help="also print release events")
+    listen_parser.add_argument("--hold", action="store_true", help="also print autorepeat hold events")
+    listen_parser.add_argument("--pressed", action="store_true", help="print the currently pressed key set after every event")
+    listen_parser.add_argument("--limit", type=int, help="stop after N printed events")
+
     return parser
 
 
@@ -186,6 +195,17 @@ def _devices(args: argparse.Namespace) -> int:
         return 1
     for device in devices:
         print(f"{device.path} {device.interface} {device.name} {device.phys}")
+    return 0
+
+
+def _input_devices(args: argparse.Namespace) -> int:
+    devices = input_devices()
+    if not devices:
+        print("no /dev/input/event* devices found")
+        return 1
+    for device in devices:
+        marker = " AK820" if device.is_ak820 else ""
+        print(f"{device.path} {device.vendor}:{device.product} {device.name}{marker}")
     return 0
 
 
@@ -362,12 +382,47 @@ def _scan_keys(args: argparse.Namespace) -> int:
     return 0
 
 
+def _listen_keys(args: argparse.Namespace) -> int:
+    device = find_keyboard(args.event)
+    pressed: dict[int, str] = {}
+    printed = 0
+    print(f"listening on {device.path} {device.vendor}:{device.product} {device.name}", flush=True)
+    for event in read_key_events(device):
+        if event.value == 1:
+            pressed[event.code] = event.name
+        elif event.value == 0:
+            pressed.pop(event.code, None)
+
+        if event.value == 0 and not args.release:
+            continue
+        if event.value == 2 and not args.hold:
+            continue
+
+        try:
+            led_index = key_index(event.name)
+            led = f" led={led_index}"
+        except ValueError:
+            led = " led=?"
+        line = f"{event.action:7} code={event.code:<3} key={event.name}{led}"
+        if args.pressed:
+            names = "+".join(name for _, name in sorted(pressed.items())) or "none"
+            line += f" pressed={names}"
+        print(line, flush=True)
+
+        printed += 1
+        if args.limit is not None and printed >= args.limit:
+            return 0
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
         if args.command == "devices":
             return _devices(args)
+        if args.command == "input-devices":
+            return _input_devices(args)
         if args.command == "dump-descriptor":
             return _dump_descriptor(args)
         if args.command == "mode":
@@ -395,6 +450,11 @@ def main(argv: list[str] | None = None) -> int:
             return _scan_index(args)
         if args.command == "scan-keys":
             return _scan_keys(args)
+        if args.command == "listen-keys":
+            return _listen_keys(args)
+    except (FileNotFoundError, PermissionError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     except HidrawError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

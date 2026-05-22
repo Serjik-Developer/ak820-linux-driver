@@ -1,2 +1,3 @@
-# Ajazz / Evision AK820 hidraw access for local users.
+# Ajazz / Evision AK820 hidraw and input-event access for local users.
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="320f", ATTRS{idProduct}=="505b", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="320f", ATTRS{idProduct}=="505b", MODE="0660", TAG+="uaccess"
