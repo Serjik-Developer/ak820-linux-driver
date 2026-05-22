@@ -35,21 +35,29 @@ class AK820Controller:
             raise HidrawError("AK820 320f:505b не найден в /sys/class/hidraw")
         return sorted(devices, key=lambda device: (not device.phys.endswith("/input1"), device.path.name))
 
-    def _send_sequence(self, packets: list[bytes]) -> CommandResult:
+    def _send_sequence(
+        self,
+        packets: list[bytes],
+        transport_override: str | None = None,
+        read_replies: bool = False,
+    ) -> CommandResult:
         errors: list[str] = []
         for candidate in self._candidate_devices():
             path = candidate.path if isinstance(candidate, HidrawDevice) else candidate
             try:
                 with HidrawTransport(path) as transport:
                     for packet in packets:
-                        if self.transport == "output":
+                        transport_name = transport_override or self.transport
+                        if transport_name == "output":
                             transport.send_output_report(packet)
-                        elif self.transport == "set-output":
+                        elif transport_name == "set-output":
                             transport.set_output_report(packet)
-                        elif self.transport == "feature":
+                        elif transport_name == "feature":
                             transport.send_feature_report(packet)
                         else:
                             transport.send_report(packet)
+                        if read_replies:
+                            transport.read_pending_reports()
                         if self.delay:
                             time.sleep(self.delay)
                 return CommandResult(device=path, packets_sent=len(packets))
@@ -78,10 +86,16 @@ class AK820Controller:
         return self._send_sequence(custom_rgb_update_sequence(rgb_data, apply_color=apply_color, apply=apply))
 
     def update_custom_rgb_openrgb(self, rgb_data: bytes) -> CommandResult:
-        return self._send_sequence(openrgb_custom_rgb_update_sequence(rgb_data))
+        return self._send_sequence(
+            openrgb_custom_rgb_update_sequence(rgb_data), transport_override="output", read_replies=True
+        )
 
     def apply_custom_rgb_openrgb(self, rgb_data: bytes, apply_color: Rgb = Rgb(255, 0, 0)) -> CommandResult:
-        return self._send_sequence(openrgb_custom_rgb_apply_sequence(rgb_data, apply_color=apply_color))
+        return self._send_sequence(
+            openrgb_custom_rgb_apply_sequence(rgb_data, apply_color=apply_color),
+            transport_override="output",
+            read_replies=True,
+        )
 
     def set_evision_light(self, mode: int, color: Rgb = Rgb(255, 0, 0), brightness: int = 4, speed: int = 2) -> CommandResult:
         return self._send_sequence(evision_light_sequence(mode, color, brightness, speed))

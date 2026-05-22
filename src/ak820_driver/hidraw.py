@@ -3,6 +3,7 @@ from __future__ import annotations
 import errno
 import fcntl
 import os
+import select
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -161,6 +162,27 @@ class HidrawTransport:
             raise
         if written != len(packet):
             raise HidrawError(f"{self.path} записал только {written} из {len(packet)} байт")
+
+    def read_pending_reports(self, timeout: float = 0.02) -> int:
+        if self._fd is None:
+            raise HidrawError("hidraw transport is not open")
+
+        read_count = 0
+        while True:
+            ready, _, _ = select.select([self._fd], [], [], timeout if read_count == 0 else 0)
+            if not ready:
+                return read_count
+            try:
+                os.read(self._fd, PACKET_LENGTH)
+            except BlockingIOError:
+                return read_count
+            except OSError as exc:
+                if exc.errno in {errno.EAGAIN, errno.EWOULDBLOCK}:
+                    return read_count
+                if exc.errno in {errno.EINVAL, errno.EPIPE, errno.ENODEV, errno.EIO}:
+                    raise HidrawError(f"{self.path} не отдал HID input report: {exc.strerror}") from exc
+                raise
+            read_count += 1
 
     def send_feature_report(self, packet: bytes) -> None:
         if self._fd is None:
