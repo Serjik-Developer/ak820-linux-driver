@@ -18,6 +18,7 @@ from .protocol import (
     SLEEP_ALIASES,
     SleepTime,
     custom_rgb_sequence,
+    evision_light_sequence,
     empty_custom_rgb_table,
     mode_sequence,
     parse_rgb,
@@ -457,10 +458,10 @@ def _animate(args: argparse.Namespace) -> int:
         controller = AK820Controller(args.hidraw, delay=args.packet_delay, transport=args.transport)
         mode = HARDWARE_ANIMATIONS[args.effect]
         if args.dry_run:
-            _print_packets(mode_sequence(mode, Rgb(255, 0, 0), True, 5, 5, Direction.left))
+            _print_packets(evision_light_sequence(mode, Rgb(255, 0, 0), brightness=4, speed=2))
             return 0
-        result = controller.set_mode(mode, Rgb(255, 0, 0), True, 5, 5, Direction.left)
-        print(f"hardware animation={args.effect}; sent {result.packets_sent} packets via {result.device}")
+        result = controller.set_evision_light(mode, Rgb(255, 0, 0), brightness=4, speed=2)
+        print(f"hardware animation={args.effect} mode={mode}; sent {result.packets_sent} packets via {result.device}")
         if args.duration > 0:
             time.sleep(args.duration)
         return 0

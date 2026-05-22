@@ -5,22 +5,35 @@ import math
 from dataclasses import dataclass
 
 from .keymap import INDEX_TO_KEY
-from .protocol import CUSTOM_RGB_SLOTS, LightingMode, Rgb, set_rgb_slot
+from .protocol import CUSTOM_RGB_SLOTS, Rgb, set_rgb_slot
 from .layout import layout_boxes
 
 SOFTWARE_ANIMATION_NAMES = ("rainbow", "wave", "ripple", "scanner", "pulse")
 HARDWARE_ANIMATIONS = {
-    "wave": LightingMode.flowing,
-    "spectrum": LightingMode.spectrum,
-    "breath": LightingMode.breath,
-    "flowing": LightingMode.flowing,
-    "ripples": LightingMode.ripples,
-    "rolling": LightingMode.rolling,
-    "rotating": LightingMode.rotating,
-    "explode": LightingMode.explode,
-    "launch": LightingMode.launch,
-    "pulsating": LightingMode.pulsating,
-    "smooth-wave": LightingMode.flowing,
+    "wave": 1,
+    "cloud": 2,
+    "vortex": 3,
+    "mix-color": 4,
+    "breath": 5,
+    "static": 6,
+    "reaction": 7,
+    "stone": 8,
+    "traverse": 9,
+    "stars": 10,
+    "firework": 11,
+    "roll": 12,
+    "wave-bar": 13,
+    "cartoon": 14,
+    "rain": 15,
+    "scan": 16,
+    "zzcc": 17,
+    "speed": 18,
+    "smooth-wave": 1,
+    "spectrum": 4,
+    "flowing": 9,
+    "ripples": 7,
+    "rolling": 12,
+    "pulsating": 18,
 }
 ANIMATION_NAMES = tuple(dict.fromkeys(SOFTWARE_ANIMATION_NAMES + tuple(HARDWARE_ANIMATIONS)))
 

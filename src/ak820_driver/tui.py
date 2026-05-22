@@ -7,7 +7,7 @@ from .animations import ANIMATION_NAMES, HARDWARE_ANIMATIONS, animation_frame
 from .controller import AK820Controller
 from .keymap import INDEX_TO_KEY, key_index
 from .layout import CHAR_TO_KEY, layout_boxes
-from .protocol import CUSTOM_RGB_SLOTS, Direction, Rgb, set_rgb_slot
+from .protocol import CUSTOM_RGB_SLOTS, Rgb, set_rgb_slot
 
 
 PALETTE = [
@@ -277,7 +277,7 @@ class KeyboardStudio:
         self.status = f"Running {value}; press any key to stop"
         if value in HARDWARE_ANIMATIONS:
             try:
-                result = self.controller.set_mode(HARDWARE_ANIMATIONS[value], Rgb(255, 0, 0), True, 5, 5, Direction.left)
+                result = self.controller.set_evision_light(HARDWARE_ANIMATIONS[value], Rgb(255, 0, 0), brightness=4, speed=2)
                 self.status = f"Hardware {value} via {result.device}"
             except Exception as exc:
                 self.status = f"Animation failed: {exc}"

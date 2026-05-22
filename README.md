@@ -77,8 +77,9 @@ the animation menu, sync, fill white, fill off, custom hex brush, and quit.
 
 `animate` can either stream generated per-key frames (`rainbow`, `wave`,
 `ripple`, `scanner`, `pulse`) or switch to built-in keyboard effects
-(`wave`, `spectrum`, `breath`, `flowing`, `ripples`, `rolling`, `rotating`, `explode`,
-`launch`, `pulsating`, `smooth-wave`). Built-in effects are hardware-driven and
+(`wave`, `cloud`, `vortex`, `mix-color`, `breath`, `static`, `reaction`, `stone`,
+`traverse`, `stars`, `firework`, `roll`, `wave-bar`, `cartoon`, `rain`, `scan`,
+`zzcc`, `speed`, `smooth-wave`). Built-in effects are hardware-driven and
 do not flicker. By default `wave` uses the hardware effect; use
 `--engine software` to force the generated per-key wave. Software per-key effects
 update the custom RGB table; if a keyboard revision needs the old behavior, use

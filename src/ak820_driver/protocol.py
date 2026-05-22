@@ -170,6 +170,47 @@ def custom_rgb_apply_packet(color: Rgb) -> bytes:
     return checksummed_report(0x06, payload)
 
 
+def evision_light_packet(mode: int, color: Rgb = Rgb(255, 0, 0), brightness: int = 4, speed: int = 2) -> bytes:
+    payload = bytes(
+        (
+            0x00,
+            0x00,
+            mode & 0xFF,
+            max(0, min(5, brightness)),
+            max(0, min(5, speed)),
+            0xFF,
+            0x00,
+            color.red,
+            color.green,
+            color.blue,
+            0x00,
+            0x00,
+            0x00,
+            0x00,
+            0x00,
+            0x00,
+            0x00,
+            0x00,
+            0x00,
+            0x01,
+            0x00,
+            0xFF,
+            0x00,
+            0x00,
+            0x00,
+            0x00,
+            0x02,
+            0x00,
+            0x00,
+        )
+    )
+    return checksummed_report(0x06, payload)
+
+
+def evision_light_sequence(mode: int, color: Rgb = Rgb(255, 0, 0), brightness: int = 4, speed: int = 2) -> list[bytes]:
+    return [custom_rgb_start_packet(), evision_light_packet(mode, color, brightness, speed), custom_rgb_finish_packet()]
+
+
 def custom_rgb_chunks(rgb_data: bytes) -> list[bytes]:
     if len(rgb_data) != CUSTOM_RGB_BYTES:
         raise ValueError(f"custom RGB table must be {CUSTOM_RGB_BYTES} bytes")
