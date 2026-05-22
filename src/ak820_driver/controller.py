@@ -6,7 +6,13 @@ from pathlib import Path
 
 from .hidraw import HidrawDevice, HidrawError, HidrawTransport, list_hidraw_devices
 from .protocol import Direction, LightingMode, Rgb, SleepTime, mode_sequence, sleep_sequence
-from .protocol import custom_rgb_sequence, custom_rgb_update_sequence, evision_light_sequence, openrgb_custom_rgb_update_sequence
+from .protocol import (
+    custom_rgb_sequence,
+    custom_rgb_update_sequence,
+    evision_light_sequence,
+    openrgb_custom_rgb_apply_sequence,
+    openrgb_custom_rgb_update_sequence,
+)
 
 
 @dataclass(frozen=True)
@@ -73,6 +79,9 @@ class AK820Controller:
 
     def update_custom_rgb_openrgb(self, rgb_data: bytes) -> CommandResult:
         return self._send_sequence(openrgb_custom_rgb_update_sequence(rgb_data))
+
+    def apply_custom_rgb_openrgb(self, rgb_data: bytes, apply_color: Rgb = Rgb(255, 0, 0)) -> CommandResult:
+        return self._send_sequence(openrgb_custom_rgb_apply_sequence(rgb_data, apply_color=apply_color))
 
     def set_evision_light(self, mode: int, color: Rgb = Rgb(255, 0, 0), brightness: int = 4, speed: int = 2) -> CommandResult:
         return self._send_sequence(evision_light_sequence(mode, color, brightness, speed))

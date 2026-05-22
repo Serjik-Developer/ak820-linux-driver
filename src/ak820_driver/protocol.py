@@ -289,6 +289,12 @@ def openrgb_custom_rgb_update_sequence(rgb_data: bytes) -> list[bytes]:
     return openrgb_custom_rgb_chunks(rgb_data)
 
 
+def openrgb_custom_rgb_apply_sequence(rgb_data: bytes, apply_color: Rgb = Rgb(255, 0, 0)) -> list[bytes]:
+    packets = openrgb_custom_rgb_chunks(rgb_data)
+    packets.extend(evision_light_sequence(0x14, apply_color, brightness=4, speed=2))
+    return packets
+
+
 def empty_custom_rgb_table() -> bytearray:
     return bytearray(CUSTOM_RGB_BYTES)
 
