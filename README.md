@@ -111,6 +111,36 @@ Known mapping from the first scan pass:
 48 f6
 49 6
 50 y
+51 h
+52 b
+53 unknown
+54 unknown
+55 unknown
+56 f7
+57 7
+58 u
+59 j
+60 n
+61 unknown
+62 unknown
+63 unknown
+64 f8
+65 8
+66 i
+67 k
+68 m
+69 unknown
+70 unknown
+71 unknown
+72 f9
+73 9
+74 o
+75 l
+76 comma
+77 right-alt
+78 unknown
+79 unknown
+80 f10
 ```
 
 ## Protocol status
