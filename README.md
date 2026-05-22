@@ -76,7 +76,7 @@ keys/Tab to move selection, and use uppercase `A`, `S`, `W`, `O`, `H`, `Q` for
 the animation menu, sync, fill white, fill off, custom hex brush, and quit.
 
 `animate` can either stream generated per-key frames (`rainbow`, `wave`,
-`ripple`, `scanner`, `pulse`) or switch to built-in keyboard effects
+`ripple`, `scanner`, `pulse`, `letters`, `qwerty`) or switch to built-in keyboard effects
 (`wave`, `cloud`, `vortex`, `mix-color`, `breath`, `static`, `reaction`, `stone`,
 `traverse`, `stars`, `firework`, `roll`, `wave-bar`, `cartoon`, `rain`, `scan`,
 `zzcc`, `speed`, `smooth-wave`). Built-in effects are hardware-driven and
@@ -89,6 +89,10 @@ Named hardware presets such as `aurora`, `cyberpunk`, `matrix`, `ember`,
 `ocean`, `ice-scan`, `violet-stars`, and `sunset-roll` combine a firmware effect
 with a chosen color, brightness, and speed. They are still hardware-driven, so
 they avoid the custom-table flicker.
+
+`letters` lights alphabet keys in `a..z` order with a short trail. `qwerty` does
+the same in keyboard row order. These are custom per-key software animations, so
+they can still flicker on this keyboard when the table is rewritten.
 
 Known mapping from the first scan pass:
 

@@ -4,11 +4,13 @@ import colorsys
 import math
 from dataclasses import dataclass
 
-from .keymap import INDEX_TO_KEY
+from .keymap import INDEX_TO_KEY, key_index
 from .protocol import CUSTOM_RGB_SLOTS, Rgb, set_rgb_slot
 from .layout import layout_boxes
 
-SOFTWARE_ANIMATION_NAMES = ("rainbow", "wave", "ripple", "scanner", "pulse")
+SOFTWARE_ANIMATION_NAMES = ("rainbow", "wave", "ripple", "scanner", "pulse", "letters", "qwerty")
+ALPHABET_SEQUENCE = tuple("abcdefghijklmnopqrstuvwxyz")
+QWERTY_SEQUENCE = tuple("qwertyuiopasdfghjklzxcvbnm")
 
 
 @dataclass(frozen=True)
@@ -90,6 +92,11 @@ def animation_frame(
         if name is not None:
             set_rgb_slot(table, index, base)
 
+    if effect == "letters":
+        return _sequence_frame(table, ALPHABET_SEQUENCE, frame, brightness)
+    if effect == "qwerty":
+        return _sequence_frame(table, QWERTY_SEQUENCE, frame, brightness)
+
     apply = Rgb(255, 0, 0)
     for point in points:
         if effect == "rainbow":
@@ -119,6 +126,19 @@ def animation_frame(
         set_rgb_slot(table, point.index, color)
         apply = color
 
+    return bytes(table), apply
+
+
+def _sequence_frame(table: bytearray, sequence: tuple[str, ...], frame: int, brightness: float) -> tuple[bytes, Rgb]:
+    active = frame % len(sequence)
+    apply = Rgb(255, 0, 0)
+    for trail, value_scale in enumerate((1.0, 0.45, 0.18)):
+        key = sequence[(active - trail) % len(sequence)]
+        hue = active / len(sequence)
+        color = _hsv(hue, 0.95, brightness * value_scale)
+        set_rgb_slot(table, key_index(key), color)
+        if trail == 0:
+            apply = color
     return bytes(table), apply
 
 
