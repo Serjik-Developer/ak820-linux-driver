@@ -180,6 +180,9 @@ def build_parser() -> argparse.ArgumentParser:
     listen_parser.add_argument("--pressed", action="store_true", help="print the currently pressed key set after every event")
     listen_parser.add_argument("--limit", type=int, help="stop after N printed events")
 
+    studio_parser = subparsers.add_parser("studio", help="interactive terminal RGB editor")
+    studio_parser.add_argument("--base", choices=["off", "white"], default="white")
+
     return parser
 
 
@@ -458,6 +461,11 @@ def main(argv: list[str] | None = None) -> int:
             return _scan_keys(args)
         if args.command == "listen-keys":
             return _listen_keys(args)
+        if args.command == "studio":
+            from .tui import run_studio
+
+            run_studio(hidraw=args.hidraw, transport=args.transport, base=args.base)
+            return 0
     except KeyboardInterrupt:
         print("", file=sys.stderr)
         return 130

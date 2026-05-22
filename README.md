@@ -46,6 +46,7 @@ sudo ./bin/ak820ctl sleep 30m
 ./bin/ak820ctl scan-index --start 0 --end 20 --color '#00ff00'
 ./bin/ak820ctl scan-keys --delay 2
 sudo ./bin/ak820ctl listen-keys --pressed
+sudo ./bin/ak820ctl studio
 ```
 
 Use `--hidraw /dev/hidrawN` when multiple compatible interfaces are present and
@@ -66,6 +67,12 @@ interface without grabbing the device, so normal typing continues. Use
 `--release` to also show key releases, `--hold` for autorepeat events, and
 `--event /dev/input/eventN` to force one interface while debugging.
 `input-devices` prints the event nodes and marks AK820 devices.
+
+`studio` opens an interactive terminal editor with a centered keyboard layout
+and a clickable color palette. Click a key with the mouse or press its character
+to select it, press Enter or Space to paint it with the current brush, use arrow
+keys/Tab to move selection, and use uppercase `S`, `W`, `O`, `H`, `Q` for sync,
+fill white, fill off, custom hex brush, and quit.
 
 Known mapping from the first scan pass:
 
