@@ -43,6 +43,7 @@ sudo ./bin/ak820ctl sleep 30m
 ./bin/ak820ctl paint-key esc '#ff0000' --base white
 ./bin/ak820ctl keymap --all
 ./bin/ak820ctl scan-index --start 0 --end 20 --color '#00ff00'
+./bin/ak820ctl scan-keys --delay 2
 ```
 
 Use `--hidraw /dev/hidrawN` when multiple compatible interfaces are present and
@@ -55,7 +56,8 @@ the non-Pro `320f:505b` AK820 revision.
 
 The custom RGB table is 128 RGB slots at keyboard memory offset `0x0400`.
 `paint-index` writes a generated full table; `scan-index` helps map slot numbers
-to physical keys.
+to physical keys. `scan-keys` walks only known mapped keys and prints the key
+name while lighting it, which is useful for verification.
 
 Known mapping from the first scan pass:
 

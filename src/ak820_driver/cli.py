@@ -163,6 +163,14 @@ def build_parser() -> argparse.ArgumentParser:
     scan_parser.add_argument("--start", type=int, default=0, choices=range(CUSTOM_RGB_SLOTS))
     scan_parser.add_argument("--end", type=int, default=CUSTOM_RGB_SLOTS - 1, choices=range(CUSTOM_RGB_SLOTS))
 
+    scan_keys_parser = subparsers.add_parser("scan-keys", help="light mapped keys one-by-one by name")
+    scan_keys_parser.add_argument("--color", type=_color, default=Rgb(255, 0, 0))
+    scan_keys_parser.add_argument("--base", choices=["off", "white"], default="white")
+    scan_keys_parser.add_argument("--delay", type=float, default=2.0)
+    scan_keys_parser.add_argument("--start", type=int, default=0, choices=range(CUSTOM_RGB_SLOTS))
+    scan_keys_parser.add_argument("--end", type=int, default=CUSTOM_RGB_SLOTS - 1, choices=range(CUSTOM_RGB_SLOTS))
+    scan_keys_parser.add_argument("--dry-run", action="store_true")
+
     return parser
 
 
@@ -333,6 +341,27 @@ def _scan_index(args: argparse.Namespace) -> int:
     return 0
 
 
+def _scan_keys(args: argparse.Namespace) -> int:
+    import time
+
+    if args.end < args.start:
+        raise argparse.ArgumentTypeError("--end must be greater than or equal to --start")
+    controller = AK820Controller(args.hidraw, transport=args.transport)
+    for index in range(args.start, args.end + 1):
+        name = INDEX_TO_KEY.get(index)
+        if name is None:
+            continue
+        table = _base_table(args.base)
+        set_rgb_slot(table, index, args.color)
+        if args.dry_run:
+            print(f"{index}: {name}", flush=True)
+            continue
+        result = controller.set_custom_rgb(bytes(table), apply_color=args.color)
+        print(f"{index}: {name} via {result.device}", flush=True)
+        time.sleep(args.delay)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -364,6 +393,8 @@ def main(argv: list[str] | None = None) -> int:
             return _keymap(args)
         if args.command == "scan-index":
             return _scan_index(args)
+        if args.command == "scan-keys":
+            return _scan_keys(args)
     except HidrawError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
