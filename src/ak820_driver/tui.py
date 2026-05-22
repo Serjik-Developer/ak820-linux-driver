@@ -270,10 +270,9 @@ class KeyboardStudio:
             self.status = str(exc)
 
     def _run_animation(self, stdscr: curses.window) -> None:
-        names = "/".join(ANIMATION_NAMES)
-        value = _prompt(stdscr, f"Animation {names}: ").strip().lower()
-        if value not in ANIMATION_NAMES:
-            self.status = "Unknown animation"
+        value = self._choose_animation(stdscr)
+        if value is None:
+            self.status = "Animation cancelled"
             return
         self.status = f"Running {value}; press any key to stop"
         fps = 2.0
@@ -299,6 +298,67 @@ class KeyboardStudio:
             self.status = f"Animation failed: {exc}"
         finally:
             stdscr.timeout(100)
+
+    def _choose_animation(self, stdscr: curses.window) -> str | None:
+        selected = 0
+        stdscr.timeout(-1)
+        while True:
+            self._draw(stdscr)
+            height, width = stdscr.getmaxyx()
+            box_width = 34
+            box_height = len(ANIMATION_NAMES) + 4
+            start_y = max(2, (height - box_height) // 2)
+            start_x = max(0, (width - box_width) // 2)
+            self._draw_menu_box(stdscr, start_y, start_x, box_height, box_width, "Animation")
+            for index, name in enumerate(ANIMATION_NAMES):
+                prefix = ">" if index == selected else " "
+                text = f"{prefix} {name}"
+                attr = curses.A_REVERSE | curses.A_BOLD if index == selected else curses.A_NORMAL
+                stdscr.addstr(start_y + 2 + index, start_x + 2, text.ljust(box_width - 4), attr)
+            hint = "Enter run | Esc cancel"
+            stdscr.addstr(start_y + box_height - 1, start_x + 2, hint[: box_width - 4], curses.A_DIM)
+            stdscr.refresh()
+
+            key = stdscr.getch()
+            if key in (27, ord("q"), ord("Q")):
+                stdscr.timeout(100)
+                return None
+            if key in (curses.KEY_UP, ord("k"), ord("K")):
+                selected = (selected - 1) % len(ANIMATION_NAMES)
+            elif key in (curses.KEY_DOWN, ord("j"), ord("J"), 9):
+                selected = (selected + 1) % len(ANIMATION_NAMES)
+            elif key in (10, 13, ord(" ")):
+                stdscr.timeout(100)
+                return ANIMATION_NAMES[selected]
+            elif key == curses.KEY_MOUSE:
+                try:
+                    _, x, y, _, state = curses.getmouse()
+                except curses.error:
+                    continue
+                if not state & (curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED):
+                    continue
+                row = y - (start_y + 2)
+                if 0 <= row < len(ANIMATION_NAMES) and start_x <= x < start_x + box_width:
+                    stdscr.timeout(100)
+                    return ANIMATION_NAMES[row]
+
+    def _draw_menu_box(
+        self,
+        stdscr: curses.window,
+        y: int,
+        x: int,
+        height: int,
+        width: int,
+        title: str,
+    ) -> None:
+        try:
+            stdscr.addstr(y, x, "+" + "-" * (width - 2) + "+", curses.A_BOLD)
+            for row in range(1, height - 1):
+                stdscr.addstr(y + row, x, "|" + " " * (width - 2) + "|")
+            stdscr.addstr(y + height - 1, x, "+" + "-" * (width - 2) + "+", curses.A_BOLD)
+            stdscr.addstr(y, x + 2, f" {title} ", curses.A_BOLD)
+        except curses.error:
+            pass
 
 
 def run_studio(hidraw: str | None = None, transport: str = "auto", base: str = "white") -> None:

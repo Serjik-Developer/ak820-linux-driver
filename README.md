@@ -73,7 +73,7 @@ interface without grabbing the device, so normal typing continues. Use
 and a clickable color palette. Click a key with the mouse or press its character
 to select it, press Enter or Space to paint it with the current brush, use arrow
 keys/Tab to move selection, and use uppercase `A`, `S`, `W`, `O`, `H`, `Q` for
-animation preview, sync, fill white, fill off, custom hex brush, and quit.
+the animation menu, sync, fill white, fill off, custom hex brush, and quit.
 
 `animate` streams generated per-key frames to the keyboard. Available effects:
 `rainbow`, `wave`, `ripple`, `scanner`, and `pulse`. Keep FPS modest; each frame
