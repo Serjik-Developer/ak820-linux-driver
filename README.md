@@ -75,11 +75,14 @@ to select it, press Enter or Space to paint it with the current brush, use arrow
 keys/Tab to move selection, and use uppercase `A`, `S`, `W`, `O`, `H`, `Q` for
 the animation menu, sync, fill white, fill off, custom hex brush, and quit.
 
-`animate` streams generated per-key frames to the keyboard. Available effects:
-`rainbow`, `wave`, `ripple`, `scanner`, and `pulse`. Keep FPS modest; each frame
-updates the custom RGB table. The first frame performs the full Windows-style
-setup; later frames use a shorter update path by default to reduce visible
-blinking. If a keyboard revision needs the old behavior, use `--stream full`.
+`animate` can either stream generated per-key frames (`rainbow`, `wave`,
+`ripple`, `scanner`, `pulse`) or switch to built-in keyboard effects
+(`wave`, `spectrum`, `breath`, `flowing`, `ripples`, `rolling`, `rotating`, `explode`,
+`launch`, `pulsating`, `smooth-wave`). Built-in effects are hardware-driven and
+do not flicker. By default `wave` uses the hardware effect; use
+`--engine software` to force the generated per-key wave. Software per-key effects
+update the custom RGB table; if a keyboard revision needs the old behavior, use
+`--stream full`.
 
 Known mapping from the first scan pass:
 

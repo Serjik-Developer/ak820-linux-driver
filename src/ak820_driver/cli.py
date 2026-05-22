@@ -4,7 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .animations import ANIMATION_NAMES, animation_frame
+from .animations import ANIMATION_NAMES, HARDWARE_ANIMATIONS, SOFTWARE_ANIMATION_NAMES, animation_frame
 from .controller import AK820Controller
 from .hidraw import HidrawError, list_hidraw_devices, packet_to_hex, read_report_descriptor
 from .input_events import find_keyboards, input_devices, read_key_events_multi
@@ -197,6 +197,12 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["apply", "chunks", "full"],
         default="apply",
         help="frame write strategy after the first full setup frame",
+    )
+    animate_parser.add_argument(
+        "--engine",
+        choices=["auto", "software", "hardware"],
+        default="auto",
+        help="hardware uses built-in keyboard effects and does not stream frames",
     )
 
     return parser
@@ -442,6 +448,27 @@ def _listen_keys(args: argparse.Namespace) -> int:
 
 def _animate(args: argparse.Namespace) -> int:
     import time
+
+    if args.engine == "hardware" or (args.engine == "auto" and args.effect in HARDWARE_ANIMATIONS):
+        if args.effect not in HARDWARE_ANIMATIONS:
+            choices = ", ".join(HARDWARE_ANIMATIONS)
+            print(f"error: hardware engine effect must be one of: {choices}", file=sys.stderr)
+            return 2
+        controller = AK820Controller(args.hidraw, delay=args.packet_delay, transport=args.transport)
+        mode = HARDWARE_ANIMATIONS[args.effect]
+        if args.dry_run:
+            _print_packets(mode_sequence(mode, Rgb(255, 0, 0), True, 5, 5, Direction.left))
+            return 0
+        result = controller.set_mode(mode, Rgb(255, 0, 0), True, 5, 5, Direction.left)
+        print(f"hardware animation={args.effect}; sent {result.packets_sent} packets via {result.device}")
+        if args.duration > 0:
+            time.sleep(args.duration)
+        return 0
+
+    if args.effect not in SOFTWARE_ANIMATION_NAMES:
+        choices = ", ".join(SOFTWARE_ANIMATION_NAMES)
+        print(f"error: software engine effect must be one of: {choices}", file=sys.stderr)
+        return 2
 
     fps = max(0.1, args.fps)
     frame_delay = 1.0 / fps

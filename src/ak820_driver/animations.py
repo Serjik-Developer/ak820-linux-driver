@@ -5,10 +5,24 @@ import math
 from dataclasses import dataclass
 
 from .keymap import INDEX_TO_KEY
-from .protocol import CUSTOM_RGB_SLOTS, Rgb, set_rgb_slot
+from .protocol import CUSTOM_RGB_SLOTS, LightingMode, Rgb, set_rgb_slot
 from .layout import layout_boxes
 
-ANIMATION_NAMES = ("rainbow", "wave", "ripple", "scanner", "pulse")
+SOFTWARE_ANIMATION_NAMES = ("rainbow", "wave", "ripple", "scanner", "pulse")
+HARDWARE_ANIMATIONS = {
+    "wave": LightingMode.flowing,
+    "spectrum": LightingMode.spectrum,
+    "breath": LightingMode.breath,
+    "flowing": LightingMode.flowing,
+    "ripples": LightingMode.ripples,
+    "rolling": LightingMode.rolling,
+    "rotating": LightingMode.rotating,
+    "explode": LightingMode.explode,
+    "launch": LightingMode.launch,
+    "pulsating": LightingMode.pulsating,
+    "smooth-wave": LightingMode.flowing,
+}
+ANIMATION_NAMES = tuple(dict.fromkeys(SOFTWARE_ANIMATION_NAMES + tuple(HARDWARE_ANIMATIONS)))
 
 
 @dataclass(frozen=True)
