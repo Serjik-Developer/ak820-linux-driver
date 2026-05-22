@@ -192,6 +192,12 @@ def build_parser() -> argparse.ArgumentParser:
     animate_parser.add_argument("--base", choices=["off", "white"], default="off")
     animate_parser.add_argument("--packet-delay", type=float, default=0.0, help="delay between HID packets in each frame")
     animate_parser.add_argument("--dry-run", action="store_true", help="generate frames without sending to the keyboard")
+    animate_parser.add_argument(
+        "--stream",
+        choices=["apply", "chunks", "full"],
+        default="apply",
+        help="frame write strategy after the first full setup frame",
+    )
 
     return parser
 
@@ -452,7 +458,10 @@ def _animate(args: argparse.Namespace) -> int:
             print(f"frame {frame} bytes={len(table)} apply=#{apply.red:02x}{apply.green:02x}{apply.blue:02x}", flush=True)
             frame += 1
             continue
-        result = controller.set_custom_rgb(table, apply_color=apply)
+        if frame == 0 or args.stream == "full":
+            result = controller.set_custom_rgb(table, apply_color=apply)
+        else:
+            result = controller.update_custom_rgb(table, apply_color=apply, apply=args.stream == "apply")
         print(f"frame {frame} via {result.device}", flush=True)
         frame += 1
         elapsed = time.monotonic() - frame_started

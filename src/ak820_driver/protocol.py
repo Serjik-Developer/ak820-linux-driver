@@ -205,6 +205,13 @@ def custom_rgb_sequence(rgb_data: bytes, apply_color: Rgb = Rgb(255, 0, 0), repe
     return packets
 
 
+def custom_rgb_update_sequence(rgb_data: bytes, apply_color: Rgb = Rgb(255, 0, 0), apply: bool = True) -> list[bytes]:
+    packets = custom_rgb_chunks(rgb_data)
+    if apply:
+        packets.extend((custom_rgb_start_packet(), custom_rgb_apply_packet(apply_color), custom_rgb_finish_packet()))
+    return packets
+
+
 def empty_custom_rgb_table() -> bytearray:
     return bytearray(CUSTOM_RGB_BYTES)
 

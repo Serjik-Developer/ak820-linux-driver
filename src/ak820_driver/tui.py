@@ -282,7 +282,10 @@ class KeyboardStudio:
             while True:
                 started = time.monotonic()
                 table, apply = animation_frame(value, frame, fps=fps, brightness=0.85, base=Rgb(0, 0, 0))
-                result = self.controller.set_custom_rgb(table, apply_color=apply)
+                if frame == 0:
+                    result = self.controller.set_custom_rgb(table, apply_color=apply)
+                else:
+                    result = self.controller.update_custom_rgb(table, apply_color=apply)
                 self.status = f"{value} frame {frame} via {result.device}; press any key to stop"
                 self._draw(stdscr)
                 frame += 1

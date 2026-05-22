@@ -77,7 +77,9 @@ the animation menu, sync, fill white, fill off, custom hex brush, and quit.
 
 `animate` streams generated per-key frames to the keyboard. Available effects:
 `rainbow`, `wave`, `ripple`, `scanner`, and `pulse`. Keep FPS modest; each frame
-is a full custom RGB table write.
+updates the custom RGB table. The first frame performs the full Windows-style
+setup; later frames use a shorter update path by default to reduce visible
+blinking. If a keyboard revision needs the old behavior, use `--stream full`.
 
 Known mapping from the first scan pass:
 

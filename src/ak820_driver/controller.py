@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .hidraw import HidrawDevice, HidrawError, HidrawTransport, list_hidraw_devices
 from .protocol import Direction, LightingMode, Rgb, SleepTime, mode_sequence, sleep_sequence
-from .protocol import custom_rgb_sequence
+from .protocol import custom_rgb_sequence, custom_rgb_update_sequence
 
 
 @dataclass(frozen=True)
@@ -67,3 +67,6 @@ class AK820Controller:
 
     def set_custom_rgb(self, rgb_data: bytes, apply_color: Rgb = Rgb(255, 0, 0)) -> CommandResult:
         return self._send_sequence(custom_rgb_sequence(rgb_data, apply_color=apply_color))
+
+    def update_custom_rgb(self, rgb_data: bytes, apply_color: Rgb = Rgb(255, 0, 0), apply: bool = True) -> CommandResult:
+        return self._send_sequence(custom_rgb_update_sequence(rgb_data, apply_color=apply_color, apply=apply))
