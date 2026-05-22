@@ -1,27 +1,13 @@
 from __future__ import annotations
 
 import curses
-from dataclasses import dataclass
+import time
 
+from .animations import ANIMATION_NAMES, animation_frame
 from .controller import AK820Controller
-from .keymap import KEY_TO_INDEX, INDEX_TO_KEY, key_index
+from .keymap import INDEX_TO_KEY, key_index
+from .layout import CHAR_TO_KEY, layout_boxes
 from .protocol import CUSTOM_RGB_SLOTS, Rgb, set_rgb_slot
-
-
-@dataclass(frozen=True)
-class KeyBox:
-    name: str
-    label: str
-    x: int
-    y: int
-    width: int = 6
-
-    @property
-    def index(self) -> int:
-        return key_index(self.name)
-
-    def contains(self, x: int, y: int) -> bool:
-        return self.y == y and self.x <= x < self.x + self.width
 
 
 PALETTE = [
@@ -37,143 +23,6 @@ PALETTE = [
 ]
 
 
-LAYOUT_ROWS: list[list[tuple[str, str, int]]] = [
-    [
-        ("esc", "Esc", 6),
-        ("f1", "F1", 6),
-        ("f2", "F2", 6),
-        ("f3", "F3", 6),
-        ("f4", "F4", 6),
-        ("f5", "F5", 6),
-        ("f6", "F6", 6),
-        ("f7", "F7", 6),
-        ("f8", "F8", 6),
-        ("f9", "F9", 6),
-        ("f10", "F10", 6),
-        ("f11", "F11", 6),
-        ("f12", "F12", 6),
-    ],
-    [
-        ("grave", "`", 6),
-        ("1", "1", 6),
-        ("2", "2", 6),
-        ("3", "3", 6),
-        ("4", "4", 6),
-        ("5", "5", 6),
-        ("6", "6", 6),
-        ("7", "7", 6),
-        ("8", "8", 6),
-        ("9", "9", 6),
-        ("0", "0", 6),
-        ("minus", "-", 6),
-        ("equals", "=", 6),
-        ("backspace", "Back", 8),
-        ("delete", "Del", 6),
-    ],
-    [
-        ("tab", "Tab", 8),
-        ("q", "Q", 6),
-        ("w", "W", 6),
-        ("e", "E", 6),
-        ("r", "R", 6),
-        ("t", "T", 6),
-        ("y", "Y", 6),
-        ("u", "U", 6),
-        ("i", "I", 6),
-        ("o", "O", 6),
-        ("p", "P", 6),
-        ("left-bracket", "[", 6),
-        ("right-bracket", "]", 6),
-        ("backslash", "\\", 6),
-        ("home", "Home", 6),
-        ("page-up", "PgUp", 6),
-    ],
-    [
-        ("caps-lock", "Caps", 9),
-        ("a", "A", 6),
-        ("s", "S", 6),
-        ("d", "D", 6),
-        ("f", "F", 6),
-        ("g", "G", 6),
-        ("h", "H", 6),
-        ("j", "J", 6),
-        ("k", "K", 6),
-        ("l", "L", 6),
-        ("semicolon", ";", 6),
-        ("apostrophe", "'", 6),
-        ("enter", "Enter", 10),
-        ("end", "End", 6),
-        ("page-down", "PgDn", 6),
-    ],
-    [
-        ("left-shift", "Shift", 11),
-        ("z", "Z", 6),
-        ("x", "X", 6),
-        ("c", "C", 6),
-        ("v", "V", 6),
-        ("b", "B", 6),
-        ("n", "N", 6),
-        ("m", "M", 6),
-        ("comma", ",", 6),
-        ("dot", ".", 6),
-        ("slash", "/", 6),
-        ("right-shift", "Shift", 11),
-        ("up-arrow", "Up", 6),
-    ],
-    [
-        ("left-ctrl", "Ctrl", 8),
-        ("left-win", "Win", 8),
-        ("left-alt", "Alt", 8),
-        ("space", "Space", 34),
-        ("right-alt", "Alt", 8),
-        ("fn", "Fn", 8),
-        ("right-ctrl", "Ctrl", 8),
-        ("left-arrow", "Left", 6),
-        ("down-arrow", "Down", 6),
-        ("right-arrow", "Right", 7),
-    ],
-]
-
-
-CHAR_TO_KEY = {
-    "`": "grave",
-    "~": "grave",
-    "-": "minus",
-    "_": "minus",
-    "=": "equals",
-    "+": "equals",
-    "[": "left-bracket",
-    "{": "left-bracket",
-    "]": "right-bracket",
-    "}": "right-bracket",
-    "\\": "backslash",
-    "|": "backslash",
-    ";": "semicolon",
-    ":": "semicolon",
-    "'": "apostrophe",
-    '"': "apostrophe",
-    ",": "comma",
-    "<": "comma",
-    ".": "dot",
-    ">": "dot",
-    "/": "slash",
-    "?": "slash",
-    " ": "space",
-}
-
-
-for _char in "abcdefghijklmnopqrstuvwxyz0123456789":
-    CHAR_TO_KEY[_char] = _char
-
-
-def _layout_boxes() -> list[KeyBox]:
-    boxes: list[KeyBox] = []
-    for y, row in enumerate(LAYOUT_ROWS):
-        x = 0
-        for name, label, width in row:
-            boxes.append(KeyBox(name=name, label=label, x=x, y=y, width=width))
-            x += width + 1
-    return boxes
 
 
 def _to_hex(color: Rgb) -> str:
@@ -202,7 +51,7 @@ def _prompt(stdscr: curses.window, prompt: str) -> str:
 class KeyboardStudio:
     def __init__(self, hidraw: str | None, transport: str, base: str) -> None:
         self.controller = AK820Controller(hidraw, transport=transport)
-        self.boxes = _layout_boxes()
+        self.boxes = layout_boxes()
         self.table = _base_table(base)
         self.colors: dict[int, Rgb] = {}
         base_color = Rgb(255, 255, 255) if base == "white" else Rgb(0, 0, 0)
@@ -249,7 +98,7 @@ class KeyboardStudio:
         start_x = max(0, (width - layout_width) // 2)
         title = "AK820 RGB Studio"
         stdscr.addstr(0, max(0, (width - len(title)) // 2), title, curses.A_BOLD)
-        brush_text = f"Brush {_to_hex(self.brush)} | Enter paint | mouse/type select | S sync | W white | O off | H hex | Q quit"
+        brush_text = f"Brush {_to_hex(self.brush)} | Enter paint | mouse/type select | A animate | S sync | W white | O off | H hex | Q quit"
         stdscr.addstr(1, max(0, (width - len(brush_text)) // 2), brush_text[: width - 1])
 
         for box in self.boxes:
@@ -335,6 +184,8 @@ class KeyboardStudio:
             self._fill(Rgb(0, 0, 0))
         elif key == ord("H"):
             self._set_hex_brush(stdscr)
+        elif key == ord("A"):
+            self._run_animation(stdscr)
         elif curses.KEY_F1 <= key <= curses.KEY_F12:
             self._select_name(f"f{key - curses.KEY_F0}")
         elif 0 <= key <= 255:
@@ -417,6 +268,37 @@ class KeyboardStudio:
             self.status = f"Brush {_to_hex(self.brush)}"
         except ValueError as exc:
             self.status = str(exc)
+
+    def _run_animation(self, stdscr: curses.window) -> None:
+        names = "/".join(ANIMATION_NAMES)
+        value = _prompt(stdscr, f"Animation {names}: ").strip().lower()
+        if value not in ANIMATION_NAMES:
+            self.status = "Unknown animation"
+            return
+        self.status = f"Running {value}; press any key to stop"
+        fps = 2.0
+        frame = 0
+        stdscr.nodelay(True)
+        try:
+            while True:
+                started = time.monotonic()
+                table, apply = animation_frame(value, frame, fps=fps, brightness=0.85, base=Rgb(0, 0, 0))
+                result = self.controller.set_custom_rgb(table, apply_color=apply)
+                self.status = f"{value} frame {frame} via {result.device}; press any key to stop"
+                self._draw(stdscr)
+                frame += 1
+                if stdscr.getch() != -1:
+                    self.table = bytearray(table)
+                    self.brush = apply
+                    self.status = f"Stopped {value}"
+                    return
+                elapsed = time.monotonic() - started
+                if elapsed < 1.0 / fps:
+                    time.sleep(1.0 / fps - elapsed)
+        except Exception as exc:
+            self.status = f"Animation failed: {exc}"
+        finally:
+            stdscr.timeout(100)
 
 
 def run_studio(hidraw: str | None = None, transport: str = "auto", base: str = "white") -> None:

@@ -47,6 +47,7 @@ sudo ./bin/ak820ctl sleep 30m
 ./bin/ak820ctl scan-keys --delay 2
 sudo ./bin/ak820ctl listen-keys --pressed
 sudo ./bin/ak820ctl studio
+sudo ./bin/ak820ctl animate wave --fps 2 --duration 20
 ```
 
 Use `--hidraw /dev/hidrawN` when multiple compatible interfaces are present and
@@ -71,8 +72,12 @@ interface without grabbing the device, so normal typing continues. Use
 `studio` opens an interactive terminal editor with a centered keyboard layout
 and a clickable color palette. Click a key with the mouse or press its character
 to select it, press Enter or Space to paint it with the current brush, use arrow
-keys/Tab to move selection, and use uppercase `S`, `W`, `O`, `H`, `Q` for sync,
-fill white, fill off, custom hex brush, and quit.
+keys/Tab to move selection, and use uppercase `A`, `S`, `W`, `O`, `H`, `Q` for
+animation preview, sync, fill white, fill off, custom hex brush, and quit.
+
+`animate` streams generated per-key frames to the keyboard. Available effects:
+`rainbow`, `wave`, `ripple`, `scanner`, and `pulse`. Keep FPS modest; each frame
+is a full custom RGB table write.
 
 Known mapping from the first scan pass:
 

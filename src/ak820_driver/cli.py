@@ -4,6 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from .animations import ANIMATION_NAMES, animation_frame
 from .controller import AK820Controller
 from .hidraw import HidrawError, list_hidraw_devices, packet_to_hex, read_report_descriptor
 from .input_events import find_keyboards, input_devices, read_key_events_multi
@@ -182,6 +183,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     studio_parser = subparsers.add_parser("studio", help="interactive terminal RGB editor")
     studio_parser.add_argument("--base", choices=["off", "white"], default="white")
+
+    animate_parser = subparsers.add_parser("animate", help="run generated per-key RGB animations")
+    animate_parser.add_argument("effect", choices=ANIMATION_NAMES)
+    animate_parser.add_argument("--fps", type=float, default=2.0, help="target frames per second")
+    animate_parser.add_argument("--duration", type=float, default=20.0, help="seconds to run; 0 means forever")
+    animate_parser.add_argument("--brightness", type=float, default=0.8, help="0.0 to 1.0")
+    animate_parser.add_argument("--base", choices=["off", "white"], default="off")
+    animate_parser.add_argument("--packet-delay", type=float, default=0.0, help="delay between HID packets in each frame")
+    animate_parser.add_argument("--dry-run", action="store_true", help="generate frames without sending to the keyboard")
 
     return parser
 
@@ -424,6 +434,33 @@ def _listen_keys(args: argparse.Namespace) -> int:
     return 0
 
 
+def _animate(args: argparse.Namespace) -> int:
+    import time
+
+    fps = max(0.1, args.fps)
+    frame_delay = 1.0 / fps
+    base = Rgb(255, 255, 255) if args.base == "white" else Rgb(0, 0, 0)
+    controller = AK820Controller(args.hidraw, delay=args.packet_delay, transport=args.transport)
+    frame = 0
+    started = time.monotonic()
+    dry_run_frames = max(1, int(args.duration * fps)) if args.dry_run and args.duration > 0 else 3
+    print(f"animation={args.effect} fps={fps:g} duration={args.duration:g}s; Ctrl+C to stop", flush=True)
+    while (args.duration <= 0 or time.monotonic() - started < args.duration) and (not args.dry_run or frame < dry_run_frames):
+        frame_started = time.monotonic()
+        table, apply = animation_frame(args.effect, frame, fps=fps, brightness=args.brightness, base=base)
+        if args.dry_run:
+            print(f"frame {frame} bytes={len(table)} apply=#{apply.red:02x}{apply.green:02x}{apply.blue:02x}", flush=True)
+            frame += 1
+            continue
+        result = controller.set_custom_rgb(table, apply_color=apply)
+        print(f"frame {frame} via {result.device}", flush=True)
+        frame += 1
+        elapsed = time.monotonic() - frame_started
+        if elapsed < frame_delay:
+            time.sleep(frame_delay - elapsed)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -466,6 +503,8 @@ def main(argv: list[str] | None = None) -> int:
 
             run_studio(hidraw=args.hidraw, transport=args.transport, base=args.base)
             return 0
+        if args.command == "animate":
+            return _animate(args)
     except KeyboardInterrupt:
         print("", file=sys.stderr)
         return 130
