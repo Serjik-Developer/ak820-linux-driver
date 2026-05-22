@@ -5,7 +5,7 @@ import select
 import struct
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator
+from typing import BinaryIO, Iterator
 
 AK820_VENDOR = "320f"
 AK820_PRODUCT = "505b"
@@ -117,6 +117,7 @@ class InputDevice:
 
 @dataclass(frozen=True)
 class KeyEvent:
+    device: Path
     timestamp: float
     code: int
     value: int
@@ -182,21 +183,53 @@ def find_keyboard(path: str | None = None) -> InputDevice:
     return (keyboard_like or ak820_devices)[0]
 
 
+def find_keyboards(path: str | None = None) -> list[InputDevice]:
+    if path:
+        return [find_keyboard(path)]
+
+    devices = input_devices()
+    ak820_devices = [device for device in devices if device.is_ak820]
+    if not ak820_devices:
+        raise FileNotFoundError("AK820 input event device not found in /dev/input/event*")
+    return [device for device in ak820_devices if "mouse" not in device.name.lower()]
+
+
 def read_key_events(device: InputDevice) -> Iterator[KeyEvent]:
     with device.path.open("rb", buffering=0) as file:
         poller = select.poll()
         poller.register(file.fileno(), select.POLLIN)
         while True:
             poller.poll()
-            data = os.read(file.fileno(), INPUT_EVENT.size)
-            if len(data) != INPUT_EVENT.size:
-                continue
-            sec, usec, event_type, code, value = INPUT_EVENT.unpack(data)
-            if event_type != EV_KEY:
-                continue
-            yield KeyEvent(
-                timestamp=sec + usec / 1_000_000,
-                code=code,
-                value=value,
-                name=LINUX_KEY_NAMES.get(code, f"key-{code}"),
-            )
+            yield from _read_ready_events(file, device.path)
+
+
+def read_key_events_multi(devices: list[InputDevice]) -> Iterator[KeyEvent]:
+    files: dict[int, tuple[BinaryIO, Path]] = {}
+    poller = select.poll()
+    try:
+        for device in devices:
+            file = device.path.open("rb", buffering=0)
+            files[file.fileno()] = (file, device.path)
+            poller.register(file.fileno(), select.POLLIN)
+        while True:
+            for fd, _ in poller.poll():
+                file, path = files[fd]
+                yield from _read_ready_events(file, path)
+    finally:
+        for file, _ in files.values():
+            file.close()
+
+
+def _read_ready_events(file: BinaryIO, path: Path) -> Iterator[KeyEvent]:
+    data = os.read(file.fileno(), INPUT_EVENT.size * 64)
+    for offset in range(0, len(data) - INPUT_EVENT.size + 1, INPUT_EVENT.size):
+        sec, usec, event_type, code, value = INPUT_EVENT.unpack_from(data, offset)
+        if event_type != EV_KEY:
+            continue
+        yield KeyEvent(
+            device=path,
+            timestamp=sec + usec / 1_000_000,
+            code=code,
+            value=value,
+            name=LINUX_KEY_NAMES.get(code, f"key-{code}"),
+        )

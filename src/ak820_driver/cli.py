@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .controller import AK820Controller
 from .hidraw import HidrawError, list_hidraw_devices, packet_to_hex, read_report_descriptor
-from .input_events import find_keyboard, input_devices, read_key_events
+from .input_events import find_keyboards, input_devices, read_key_events_multi
 from .keymap import INDEX_TO_KEY, key_index
 from .pcapng import hid_reports_from_usbpcap
 from .protocol import (
@@ -174,7 +174,7 @@ def build_parser() -> argparse.ArgumentParser:
     scan_keys_parser.add_argument("--dry-run", action="store_true")
 
     listen_parser = subparsers.add_parser("listen-keys", help="print keys pressed on the AK820 input device")
-    listen_parser.add_argument("--event", help="force /dev/input/eventN instead of auto-detection")
+    listen_parser.add_argument("--event", help="force one /dev/input/eventN instead of listening to all AK820 key interfaces")
     listen_parser.add_argument("--release", action="store_true", help="also print release events")
     listen_parser.add_argument("--hold", action="store_true", help="also print autorepeat hold events")
     listen_parser.add_argument("--pressed", action="store_true", help="print the currently pressed key set after every event")
@@ -383,15 +383,20 @@ def _scan_keys(args: argparse.Namespace) -> int:
 
 
 def _listen_keys(args: argparse.Namespace) -> int:
-    device = find_keyboard(args.event)
-    pressed: dict[int, str] = {}
+    devices = find_keyboards(args.event)
+    pressed: dict[tuple[str, int], str] = {}
     printed = 0
-    print(f"listening on {device.path} {device.vendor}:{device.product} {device.name}", flush=True)
-    for event in read_key_events(device):
+    if not devices:
+        print("error: no AK820 input event devices found", file=sys.stderr)
+        return 2
+    for device in devices:
+        print(f"listening on {device.path} {device.vendor}:{device.product} {device.name}", flush=True)
+    multiple_devices = len(devices) > 1
+    for event in read_key_events_multi(devices):
         if event.value == 1:
-            pressed[event.code] = event.name
+            pressed[(event.device.name, event.code)] = event.name
         elif event.value == 0:
-            pressed.pop(event.code, None)
+            pressed.pop((event.device.name, event.code), None)
 
         if event.value == 0 and not args.release:
             continue
@@ -403,7 +408,8 @@ def _listen_keys(args: argparse.Namespace) -> int:
             led = f" led={led_index}"
         except ValueError:
             led = " led=?"
-        line = f"{event.action:7} code={event.code:<3} key={event.name}{led}"
+        source = f" dev={event.device.name}" if multiple_devices else ""
+        line = f"{event.action:7}{source} code={event.code:<3} key={event.name}{led}"
         if args.pressed:
             names = "+".join(name for _, name in sorted(pressed.items())) or "none"
             line += f" pressed={names}"
@@ -452,6 +458,9 @@ def main(argv: list[str] | None = None) -> int:
             return _scan_keys(args)
         if args.command == "listen-keys":
             return _listen_keys(args)
+    except KeyboardInterrupt:
+        print("", file=sys.stderr)
+        return 130
     except (FileNotFoundError, PermissionError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

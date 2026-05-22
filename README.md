@@ -61,11 +61,11 @@ The custom RGB table is 128 RGB slots at keyboard memory offset `0x0400`.
 to physical keys. `scan-keys` walks only known mapped keys and prints the key
 name while lighting it, which is useful for verification.
 
-`listen-keys` reads Linux evdev input events from the AK820 keyboard interface
-without grabbing the device, so normal typing continues. Use `--release` to also
-show key releases, `--hold` for autorepeat events, and `--event /dev/input/eventN`
-if auto-detection chooses the wrong interface. `input-devices` prints the event
-nodes and marks AK820 devices.
+`listen-keys` reads Linux evdev input events from every AK820 non-mouse event
+interface without grabbing the device, so normal typing continues. Use
+`--release` to also show key releases, `--hold` for autorepeat events, and
+`--event /dev/input/eventN` to force one interface while debugging.
+`input-devices` prints the event nodes and marks AK820 devices.
 
 Known mapping from the first scan pass:
 
