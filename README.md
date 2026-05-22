@@ -141,6 +141,36 @@ Known mapping from the first scan pass:
 78 unknown
 79 unknown
 80 f10
+81 0
+82 p
+83 semicolon
+84 dot
+85 fn
+86 unknown
+87 unknown
+88 f11
+89 minus
+90 left-bracket
+91 apostrophe
+92 slash
+93 right-ctrl
+94 unknown
+95 unknown
+96 f12
+97 equals
+98 right-bracket
+99 unknown
+100 unknown
+101 unknown
+102 unknown
+103 unknown
+104 unknown
+105 backspace
+106 backslash
+107 enter
+108 right-shift
+109 left-arrow
+110 unknown
 ```
 
 ## Protocol status
