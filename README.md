@@ -171,6 +171,23 @@ Known mapping from the first scan pass:
 108 right-shift
 109 left-arrow
 110 unknown
+111 unknown
+112 unknown
+113 unknown
+114 delete
+115 page-down
+116 up-arrow
+117 down-arrow
+118 unknown
+119 unknown
+120 unknown
+121 home
+122 page-up
+123 end
+124 unknown
+125 right-arrow
+126 unknown
+127 unknown
 ```
 
 ## Protocol status
