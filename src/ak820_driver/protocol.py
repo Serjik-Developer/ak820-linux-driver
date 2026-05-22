@@ -19,6 +19,9 @@ CUSTOM_RGB_BASE_OFFSET = 0x0400
 CUSTOM_RGB_CHUNK = 0x38
 CUSTOM_RGB_REPORT_DATA = PACKET_LENGTH - 8
 CUSTOM_RGB_PAYLOAD_BYTES = CUSTOM_RGB_CHUNK * 7
+OPENRGB_CUSTOM_RGB_SLOTS = 126
+OPENRGB_CUSTOM_RGB_BYTES = OPENRGB_CUSTOM_RGB_SLOTS * 3
+OPENRGB_CUSTOM_RGB_CHUNK = 0x36
 CUSTOM_RGB_ACTIVATE_PACKET = bytes.fromhex(
     "04 20 00 1a 06 00 00 00 00 00 00 00 00 00 00 00 "
     "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 "
@@ -234,6 +237,35 @@ def custom_rgb_chunks(rgb_data: bytes) -> list[bytes]:
     return packets
 
 
+def openrgb_custom_rgb_chunks(rgb_data: bytes) -> list[bytes]:
+    """EVision v1 custom-color writes used by OpenRGB for 320f:505b.
+
+    OpenRGB marks this controller as not supporting direct mode, but it updates
+    custom colors with command 0x11 in seven 54-byte packets and no mode apply.
+    This is useful to test whether frame streaming can avoid the firmware blink
+    caused by the Windows-driver 0x0b/apply path.
+    """
+    if len(rgb_data) != CUSTOM_RGB_BYTES:
+        raise ValueError(f"custom RGB table must be {CUSTOM_RGB_BYTES} bytes")
+
+    color_data = rgb_data[:OPENRGB_CUSTOM_RGB_BYTES]
+    packets: list[bytes] = []
+    for offset in range(0, OPENRGB_CUSTOM_RGB_BYTES, OPENRGB_CUSTOM_RGB_CHUNK):
+        chunk = color_data[offset : offset + OPENRGB_CUSTOM_RGB_CHUNK]
+        data = bytearray(PACKET_LENGTH)
+        data[0] = COMMAND_PREFIX
+        data[3] = 0x11
+        data[4] = len(chunk)
+        data[5] = offset & 0xFF
+        data[6] = offset >> 8
+        data[8 : 8 + len(chunk)] = chunk
+        checksum = sum(data[3:]) & 0xFFFF
+        data[1] = checksum & 0xFF
+        data[2] = checksum >> 8
+        packets.append(bytes(data))
+    return packets
+
+
 def custom_rgb_sequence(rgb_data: bytes, apply_color: Rgb = Rgb(255, 0, 0), repeats: int = 1) -> list[bytes]:
     packets = [CUSTOM_RGB_ACTIVATE_PACKET]
     chunks = custom_rgb_chunks(rgb_data)
@@ -251,6 +283,10 @@ def custom_rgb_update_sequence(rgb_data: bytes, apply_color: Rgb = Rgb(255, 0, 0
     if apply:
         packets.extend((custom_rgb_start_packet(), custom_rgb_apply_packet(apply_color), custom_rgb_finish_packet()))
     return packets
+
+
+def openrgb_custom_rgb_update_sequence(rgb_data: bytes) -> list[bytes]:
+    return openrgb_custom_rgb_chunks(rgb_data)
 
 
 def empty_custom_rgb_table() -> bytearray:

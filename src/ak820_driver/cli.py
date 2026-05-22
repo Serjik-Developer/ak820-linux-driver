@@ -195,9 +195,9 @@ def build_parser() -> argparse.ArgumentParser:
     animate_parser.add_argument("--dry-run", action="store_true", help="generate frames without sending to the keyboard")
     animate_parser.add_argument(
         "--stream",
-        choices=["apply", "chunks", "full"],
+        choices=["apply", "chunks", "full", "openrgb"],
         default="apply",
-        help="frame write strategy after the first full setup frame",
+        help="frame write strategy after the first full setup frame; openrgb uses EVision 0x11 custom writes",
     )
     animate_parser.add_argument(
         "--engine",
@@ -488,6 +488,8 @@ def _animate(args: argparse.Namespace) -> int:
             continue
         if frame == 0 or args.stream == "full":
             result = controller.set_custom_rgb(table, apply_color=apply)
+        elif args.stream == "openrgb":
+            result = controller.update_custom_rgb_openrgb(table)
         else:
             result = controller.update_custom_rgb(table, apply_color=apply, apply=args.stream == "apply")
         print(f"frame {frame} via {result.device}", flush=True)
