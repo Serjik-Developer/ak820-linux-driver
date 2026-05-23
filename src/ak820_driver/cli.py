@@ -781,8 +781,8 @@ def _type2_sector_value(angle: float, values: list[float], peaks: list[float]) -
     bass, mid, high = values
     peak = max(peaks)
     mixes = (
-        bass * 0.75 + mid * 0.20 + high * 0.05,
-        bass * 0.45 + mid * 0.40 + high * 0.15,
+        bass * 0.95 + mid * 0.34 + high * 0.18,
+        bass * 0.56 + mid * 0.46 + high * 0.24,
         mid * 0.60 + high * 0.35 + bass * 0.05,
         high * 0.70 + mid * 0.25 + bass * 0.05,
         high * 0.55 + mid * 0.35 + bass * 0.10,
@@ -790,7 +790,7 @@ def _type2_sector_value(angle: float, values: list[float], peaks: list[float]) -
         bass * 0.65 + high * 0.25 + mid * 0.10,
         bass * 0.50 + mid * 0.25 + high * 0.25,
     )
-    return max(0.0, min(1.0, mixes[sector] + peak * 0.10))
+    return max(0.0, min(1.0, mixes[sector] + peak * 0.08))
 
 
 def _type2_spectrum_color(angle: float, distance: float, frame_index: int) -> Rgb:
@@ -880,9 +880,10 @@ def _music_driver_style_frame(
             distance = (dx * dx + dy * dy) ** 0.5 / max_center_distance
             angle = (math.degrees(math.atan2(dy, dx)) + 360.0) % 360.0
             sector_level = _type2_sector_value(angle, values, peaks)
-            radius = 0.14 + sector_level * 0.92
-            core = max(0.0, 1.0 - distance / 0.22) * (0.35 + level * 0.65)
-            ray = max(0.0, 1.0 - (distance - radius) / 0.11) if distance <= radius else 0.0
+            sector_gain = 1.0 + max(0.0, math.cos(math.radians(angle))) * 0.22
+            radius = 0.12 + min(1.0, sector_level * sector_gain) ** 1.35 * 0.76
+            core = max(0.0, 1.0 - distance / 0.18) * (0.35 + level * 0.65)
+            ray = max(0.0, 1.0 - (distance - radius) / 0.09) if distance <= radius else 0.0
             ray *= 0.18 + sector_level * 0.82
             ripple = max(0.0, 1.0 - abs((distance * 3.0 - phase * 1.8) % 1.0 - 0.5) * 2.0) * sector_level * 0.20
             intensity = max(core, ray, ripple)
