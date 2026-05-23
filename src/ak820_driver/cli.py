@@ -705,13 +705,8 @@ def _music_driver_style_frame(style: str, values: list[float], peaks: list[float
     band_width = max_x / 3.0
     level = max(values)
     phase = frame_index * 0.18
-    origin_x = 0.0
-    row_scale = 12.0
-    origin_y = float(max_y) * row_scale
-    max_distance = max(
-        ((box.x + box.width / 2 - origin_x) ** 2 + (box.y * row_scale - origin_y) ** 2) ** 0.5
-        for box in boxes
-    ) or 1.0
+    row_scale = 15.0
+    max_diagonal = max((box.x + box.width / 2) + (max_y - box.y) * row_scale for box in boxes) or 1.0
 
     for slot, box in enumerate(boxes):
         center = box.x + box.width / 2
@@ -721,19 +716,20 @@ def _music_driver_style_frame(style: str, values: list[float], peaks: list[float
         row_from_bottom = max_y - box.y
 
         if style == "type1":
-            distance = ((center - origin_x) ** 2 + (box.y * row_scale - origin_y) ** 2) ** 0.5 / max_distance
-            radius = max(0.03, min(1.0, level * 1.12))
-            edge = radius - distance
-            if edge >= 0:
-                hot_edge = max(0.0, 1.0 - edge * 8.0)
-                body = max(0.10, min(1.0, level * 0.95 + 0.05))
-                base = Rgb(255, 80, 0) if distance < 0.35 else Rgb(255, 170, 0)
-                color = _scale_color(base, body)
-                if hot_edge > 0.35:
+            diagonal = (center + (max_y - box.y) * row_scale) / max_diagonal
+            target = min(1.08, max(0.02, level ** 0.95 * 1.04))
+            edge_width = 0.10 + level * 0.03
+            if diagonal <= target:
+                fill = 0.18 + 0.82 * min(1.0, diagonal / max(target, 0.01))
+                edge = max(0.0, 1.0 - (target - diagonal) / edge_width)
+                intensity = max(fill * min(1.0, level * 1.15), edge * min(1.0, level * 1.35))
+                color = Rgb(255, 80, 0) if diagonal < 0.45 else Rgb(255, 165, 0)
+                color = _scale_color(color, intensity)
+                if edge > 0.55:
                     color = Rgb(
-                        max(color.red, round(255 * hot_edge)),
-                        max(color.green, round(230 * hot_edge)),
-                        max(color.blue, round(180 * hot_edge)),
+                        max(color.red, round(255 * edge)),
+                        max(color.green, round(220 * edge)),
+                        max(color.blue, round(150 * edge)),
                     )
             else:
                 color = Rgb(0, 0, 0)
