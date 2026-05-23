@@ -689,6 +689,12 @@ def _scale_color(color: Rgb, scale: float) -> Rgb:
     return Rgb(round(color.red * scale), round(color.green * scale), round(color.blue * scale))
 
 
+def _set_audio_key(frame: bytearray, index: int, color: Rgb) -> None:
+    offset = index * 3
+    if offset + 3 <= len(frame):
+        frame[offset : offset + 3] = bytes((color.red, color.green, color.blue))
+
+
 def _music_driver_style_frame(style: str, values: list[float], peaks: list[float], frame_index: int) -> tuple[bytes, Rgb]:
     from .layout import layout_boxes
 
@@ -702,6 +708,13 @@ def _music_driver_style_frame(style: str, values: list[float], peaks: list[float
     band_width = max_x / 3.0
     level = max(values)
     phase = frame_index * 0.18
+    origin_x = 0.0
+    row_scale = 12.0
+    origin_y = float(max_y) * row_scale
+    max_distance = max(
+        ((box.x + box.width / 2 - origin_x) ** 2 + (box.y * row_scale - origin_y) ** 2) ** 0.5
+        for box in boxes
+    ) or 1.0
 
     for slot, box in enumerate(boxes):
         center = box.x + box.width / 2
@@ -711,11 +724,20 @@ def _music_driver_style_frame(style: str, values: list[float], peaks: list[float
         row_from_bottom = max_y - box.y
 
         if style == "type1":
-            if row_from_bottom < height:
-                distance = height - row_from_bottom
-                color = _scale_color(base_colors[band], max(0.25, 1.0 - distance * 0.14))
-            elif row_from_bottom == peak_height:
-                color = peak_color
+            distance = ((center - origin_x) ** 2 + (box.y * row_scale - origin_y) ** 2) ** 0.5 / max_distance
+            radius = max(0.03, min(1.0, peaks[0] * 0.78 + peaks[1] * 0.16 + peaks[2] * 0.06))
+            edge = radius - distance
+            if edge >= 0:
+                hot_edge = max(0.0, 1.0 - edge * 8.0)
+                body = max(0.18, min(1.0, level * 0.75 + 0.25))
+                base = Rgb(255, 80, 0) if distance < 0.35 else Rgb(255, 170, 0)
+                color = _scale_color(base, body)
+                if hot_edge > 0.35:
+                    color = Rgb(
+                        max(color.red, round(255 * hot_edge)),
+                        max(color.green, round(230 * hot_edge)),
+                        max(color.blue, round(180 * hot_edge)),
+                    )
             else:
                 color = Rgb(0, 0, 0)
         elif style == "type2":
@@ -737,9 +759,12 @@ def _music_driver_style_frame(style: str, values: list[float], peaks: list[float
         else:
             color = Rgb(0, 0, 0)
 
-        offset = slot * 3
-        if offset + 3 <= len(frame):
-            frame[offset : offset + 3] = bytes((color.red, color.green, color.blue))
+        if style == "type1":
+            _set_audio_key(frame, box.index, color)
+        else:
+            offset = slot * 3
+            if offset + 3 <= len(frame):
+                frame[offset : offset + 3] = bytes((color.red, color.green, color.blue))
 
     return bytes(frame), peak_color
 
