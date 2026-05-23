@@ -776,6 +776,14 @@ def _type1_random_color(index: int, progress: float, frame_index: int) -> Rgb:
     return Rgb(round(red * 255), round(green * 255), round(blue * 255))
 
 
+def _type2_random_color(index: int, depth: float, frame_index: int) -> Rgb:
+    seed = (index * 1103515245 + 12345) & 0xFFFFFFFF
+    base_hue = ((seed >> 8) & 0xFFFF) / 0x10000
+    hue = (base_hue + depth * 0.18 + frame_index * 0.003) % 1.0
+    red, green, blue = colorsys.hsv_to_rgb(hue, 0.92, 1.0)
+    return Rgb(round(red * 255), round(green * 255), round(blue * 255))
+
+
 def _type2_sector_value(angle: float, values: list[float], peaks: list[float]) -> float:
     sector = int(((angle + 22.5) % 360.0) // 45.0)
     bass, mid, high = values
@@ -791,17 +799,6 @@ def _type2_sector_value(angle: float, values: list[float], peaks: list[float]) -
         bass * 0.50 + mid * 0.25 + high * 0.25,
     )
     return max(0.0, min(1.0, mixes[sector] + peak * 0.08))
-
-
-def _type2_spectrum_color(angle: float, distance: float) -> Rgb:
-    sector = int(((angle + 22.5) % 360.0) // 45.0)
-    depth = min(6, max(0, int(distance * 7.0)))
-    seed = (sector * 0x45D9F3B) ^ (depth * 0x119DE1F3) ^ int(angle * 17.0)
-    hue = (((seed >> 8) & 0xFFFF) / 0x10000 + distance * 0.08) % 1.0
-    saturation = 0.84 + (((seed >> 24) & 0x7F) / 0x7F) * 0.14
-    value = 0.90 + (((seed >> 16) & 0x7F) / 0x7F) * 0.10
-    red, green, blue = colorsys.hsv_to_rgb(hue, min(1.0, saturation), min(1.0, value))
-    return Rgb(round(red * 255), round(green * 255), round(blue * 255))
 
 
 def _type2_right_zone(values: list[float], peaks: list[float]) -> float:
@@ -941,7 +938,7 @@ def _music_driver_style_frame(
             ripple = max(0.0, 1.0 - abs(distance - (0.16 + sector_level * 0.08)) / 0.07) * sector_level * 0.10
             directional = max(0.0, 1.0 - abs(math.sin(math.radians(angle))) * 0.55) * sector_level * 0.18
             intensity = max(core, ring, ripple, directional)
-            color = _scale_color(_type2_spectrum_color(angle, distance), intensity)
+            color = _scale_color(_type2_random_color(box.index, distance, frame_index), intensity)
         elif style == "type3":
             sweep = ((center / max_x) * 2.0 - phase) % 2.0
             intensity = max(0.0, 1.0 - abs(sweep - 1.0) * 1.8) * (0.25 + level * 0.75)
