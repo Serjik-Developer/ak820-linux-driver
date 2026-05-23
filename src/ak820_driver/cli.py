@@ -878,19 +878,20 @@ def _music_driver_style_frame(
             dx = x_progress - center_x
             dy = y_progress - center_y
             distance = (dx * dx + dy * dy) ** 0.5 / max_center_distance
-            distance = max(0.0, distance - max(0.0, x_progress - center_x) * 0.30)
+            right_offset = max(0.0, x_progress - center_x)
+            distance = max(0.0, distance - right_offset * 0.45)
             angle = (math.degrees(math.atan2(dy, dx)) + 360.0) % 360.0
             sector_level = _type2_sector_value(angle, values, peaks)
             sector_gain = 1.0 + max(0.0, math.cos(math.radians(angle))) * 0.22
-            right_bias = max(0.0, x_progress - center_x) * 0.42
-            radius = 0.12 + min(1.0, sector_level * sector_gain) ** 1.35 * 0.74 + right_bias
+            right_bias = right_offset * 0.78
+            radius = 0.10 + min(1.0, sector_level * sector_gain) ** 1.25 * 0.70 + right_bias
             core = max(0.0, 1.0 - distance / 0.18) * (0.35 + level * 0.65)
-            ray = max(0.0, 1.0 - (distance - radius) / 0.09) if distance <= radius else 0.0
+            ray = max(0.0, 1.0 - (distance - radius) / 0.11) if distance <= radius else 0.0
             ray *= 0.18 + sector_level * 0.82
             ripple = max(0.0, 1.0 - abs((distance * 3.0 - phase * 1.8) % 1.0 - 0.5) * 2.0) * sector_level * 0.20
-            right_tail = max(0.0, x_progress - center_x - 0.03) * (0.30 + level * 0.70)
-            if x_progress > 0.60:
-                right_tail = max(right_tail, (x_progress - 0.60) * (0.45 + level * 0.55))
+            right_tail = max(0.0, x_progress - 0.48) * (0.42 + level * 0.95 + sector_level * 0.25)
+            if x_progress > 0.72:
+                right_tail = max(right_tail, (x_progress - 0.72) * (0.70 + level * 0.75))
             intensity = max(core, ray, ripple, right_tail)
             color = _scale_color(_type2_spectrum_color(angle, distance, frame_index), intensity)
         elif style == "type3":
