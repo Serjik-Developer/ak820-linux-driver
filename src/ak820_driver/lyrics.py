@@ -36,7 +36,8 @@ class LyricLine:
 
 
 def _run_playerctl(args: list[str]) -> str:
-    command = ["playerctl", "-p", "spotify", *args]
+    player = _spotify_player() or "spotify"
+    command = ["playerctl", "-p", player, *args]
     try:
         completed = subprocess.run(
             command,
@@ -51,6 +52,27 @@ def _run_playerctl(args: list[str]) -> str:
     except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         raise LyricsError("playerctl не смог получить данные Spotify") from exc
     return completed.stdout.strip()
+
+
+def _spotify_player() -> str | None:
+    try:
+        completed = subprocess.run(
+            ["playerctl", "-l"],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=_user_env(),
+            preexec_fn=_demote_if_sudo,
+            timeout=1.0,
+        )
+    except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        return None
+    players = [line.strip() for line in completed.stdout.splitlines() if line.strip()]
+    for player in players:
+        if "spotify" in player.lower():
+            return player
+    return players[0] if players else None
 
 
 def spotify_track() -> TrackInfo:

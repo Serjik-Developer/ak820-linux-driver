@@ -47,6 +47,7 @@ def _user_env() -> dict[str, str]:
     env["LOGNAME"] = user.pw_name
     env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{uid}")
     env.setdefault("PULSE_SERVER", f"unix:/run/user/{uid}/pulse/native")
+    env.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path=/run/user/{uid}/bus")
     return env
 
 
