@@ -818,8 +818,8 @@ def _music_driver_style_frame(
     band_width = max_x / 3.0
     level = _type1_level(values) if style == "type1" else max(values)
     phase = frame_index * 0.18
-    center_x = 5.2 / 15.0
-    center_y = (5 - 2.7) / 5.0
+    center_x = 6.5 / 15.0
+    center_y = 0.5
     max_center_distance = ((max(center_x, 1.0 - center_x) ** 2 + max(center_y, 1.0 - center_y) ** 2) ** 0.5) or 1.0
 
     for slot, box in enumerate(boxes):
