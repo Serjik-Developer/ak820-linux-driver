@@ -7,6 +7,8 @@ from pathlib import Path
 from .hidraw import HidrawDevice, HidrawError, HidrawTransport, list_hidraw_devices
 from .protocol import Direction, LightingMode, Rgb, SleepTime, mode_sequence, sleep_sequence
 from .protocol import (
+    audio_stream_sequence,
+    audio_stream_update_sequence,
     custom_rgb_sequence,
     custom_rgb_update_sequence,
     evision_light_sequence,
@@ -89,6 +91,12 @@ class AK820Controller:
         return self._send_sequence(
             openrgb_custom_rgb_update_sequence(rgb_data), transport_override="output", read_replies=True
         )
+
+    def set_audio_stream(self, rgb_data: bytes) -> CommandResult:
+        return self._send_sequence(audio_stream_sequence(rgb_data))
+
+    def update_audio_stream(self, rgb_data: bytes) -> CommandResult:
+        return self._send_sequence(audio_stream_update_sequence(rgb_data))
 
     def apply_custom_rgb_openrgb(self, rgb_data: bytes, apply_color: Rgb = Rgb(255, 0, 0)) -> CommandResult:
         return self._send_sequence(

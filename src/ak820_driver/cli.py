@@ -19,6 +19,7 @@ from .protocol import (
     Rgb,
     SLEEP_ALIASES,
     SleepTime,
+    AUDIOMODE_CUSTOM_RGB_BYTES,
     custom_rgb_sequence,
     evision_light_sequence,
     empty_custom_rgb_table,
@@ -217,6 +218,12 @@ def build_parser() -> argparse.ArgumentParser:
     music_parser.add_argument("--color", type=_color, help="fixed foreground color; default cycles hue with loudness")
     music_parser.add_argument("--style", choices=["smooth", "bars"], default="bars", help="smooth updates hardware mode; bars draws audio bands")
     music_parser.add_argument("--decay", type=float, default=0.82, help="0..1 smoothing/decay amount")
+    music_parser.add_argument(
+        "--engine",
+        choices=["auto", "software", "hardware"],
+        default="auto",
+        help="hardware uses the keyboard's 0x12 audio stream instead of per-frame RGB resets",
+    )
     music_parser.add_argument("--dry-run", action="store_true", help="read audio and print levels without sending")
 
     return parser
@@ -527,9 +534,11 @@ def _music_reactive(args: argparse.Namespace) -> int:
     smoothed = 0.0
     decay = max(0.0, min(0.98, args.decay))
     bar_state = [0.0, 0.0, 0.0]
+    use_hardware_stream = (args.engine == "hardware") or (args.engine == "auto" and args.style == "bars")
+    audio_stream_started = False
 
     print(
-        f"music-reactive source={source or 'default'} fps={fps:g} gain={args.gain:g}; Ctrl+C to stop",
+        f"music-reactive source={source or 'default'} fps={fps:g} gain={args.gain:g} engine={args.engine}; Ctrl+C to stop",
         flush=True,
     )
     with PulseAudioLevelSource(source=source, chunk_ms=max(20, round(1000 / fps))) as audio:
@@ -542,12 +551,29 @@ def _music_reactive(args: argparse.Namespace) -> int:
                 for index, value in enumerate(values):
                     value = max(0.0, min(1.0, value))
                     bar_state[index] = max(value, bar_state[index] * decay)
-                table, apply_color = _music_bars_frame(bar_state)
+                if use_hardware_stream:
+                    table = _music_audio_frame(bar_state)
+                    apply_color = Rgb(255, 255, 255)
+                else:
+                    table, apply_color = _music_bars_frame(bar_state)
                 if args.dry_run:
                     print(f"bass={bar_state[0]:.3f} mid={bar_state[1]:.3f} high={bar_state[2]:.3f}")
+                elif use_hardware_stream:
+                    if not audio_stream_started:
+                        result = controller.set_audio_stream(table)
+                        audio_stream_started = True
+                    else:
+                        result = controller.update_audio_stream(table)
+                    print(
+                        f"bass={bar_state[0]:.2f} mid={bar_state[1]:.2f} high={bar_state[2]:.2f} via {result.device}",
+                        flush=True,
+                    )
                 else:
                     result = controller.set_custom_rgb(table, apply_color=apply_color)
-                    print(f"bass={bar_state[0]:.2f} mid={bar_state[1]:.2f} high={bar_state[2]:.2f} via {result.device}", flush=True)
+                    print(
+                        f"bass={bar_state[0]:.2f} mid={bar_state[1]:.2f} high={bar_state[2]:.2f} via {result.device}",
+                        flush=True,
+                    )
                 time.sleep(frame_delay)
                 continue
 
@@ -576,7 +602,7 @@ def _level_color(level: float) -> Rgb:
 
 def _music_bars_frame(values: list[float]) -> tuple[bytes, Rgb]:
     from .layout import layout_boxes
-    from .protocol import CUSTOM_RGB_SLOTS, set_rgb_slot
+    from .protocol import set_rgb_slot
 
     colors = (Rgb(0, 130, 255), Rgb(0, 255, 120), Rgb(255, 70, 0))
     table = bytearray(CUSTOM_RGB_SLOTS * 3)
@@ -599,6 +625,32 @@ def _music_bars_frame(values: list[float]) -> tuple[bytes, Rgb]:
         set_rgb_slot(table, box.index, color)
 
     return bytes(table), apply
+
+
+def _music_audio_frame(values: list[float]) -> bytes:
+    from .layout import layout_boxes
+
+    colors = (Rgb(0, 130, 255), Rgb(0, 255, 120), Rgb(255, 70, 0))
+    frame = bytearray(AUDIOMODE_CUSTOM_RGB_BYTES)
+    boxes = layout_boxes()
+    max_x = max(box.x + box.width for box in boxes)
+    max_y = max(box.y for box in boxes) or 1
+    band_width = max_x / 3.0
+
+    for slot, box in enumerate(boxes):
+        center = box.x + box.width / 2
+        band = min(2, int(center / band_width))
+        height = round(max(0.0, min(1.0, values[band])) * (max_y + 1))
+        row_from_bottom = max_y - box.y
+        if row_from_bottom < height:
+            color = colors[band]
+        else:
+            color = Rgb(0, 0, 0)
+        offset = slot * 3
+        if offset + 3 <= len(frame):
+            frame[offset : offset + 3] = bytes((color.red, color.green, color.blue))
+
+    return bytes(frame)
 
 
 def main(argv: list[str] | None = None) -> int:

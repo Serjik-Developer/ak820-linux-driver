@@ -22,6 +22,16 @@ CUSTOM_RGB_PAYLOAD_BYTES = CUSTOM_RGB_CHUNK * 7
 OPENRGB_CUSTOM_RGB_SLOTS = 126
 OPENRGB_CUSTOM_RGB_BYTES = OPENRGB_CUSTOM_RGB_SLOTS * 3
 OPENRGB_CUSTOM_RGB_CHUNK = 0x36
+# Windows audio mode uses seven 0x12 reports with 54-byte RGB payload slices
+# and a shorter tail packet. The payload layout matches the captured stream.
+AUDIOMODE_CUSTOM_RGB_BYTES = 364
+AUDIOMODE_CUSTOM_RGB_CHUNK = 0x36
+AUDIOMODE_ENABLE_SEQUENCE = (
+    bytes.fromhex("04 20 00 1a 06 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"),
+    bytes.fromhex("04 01 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"),
+    bytes.fromhex("04 6d 04 06 1d 00 00 00 00 fe 04 02 ff 00 ff 46 00 00 00 00 00 00 00 00 01 00 ff 00 00 00 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"),
+    bytes.fromhex("04 02 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"),
+)
 CUSTOM_RGB_ACTIVATE_PACKET = bytes.fromhex(
     "04 20 00 1a 06 00 00 00 00 00 00 00 00 00 00 00 "
     "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 "
@@ -266,6 +276,30 @@ def openrgb_custom_rgb_chunks(rgb_data: bytes) -> list[bytes]:
     return packets
 
 
+def audio_stream_chunks(rgb_data: bytes) -> list[bytes]:
+    if len(rgb_data) != AUDIOMODE_CUSTOM_RGB_BYTES:
+        raise ValueError(f"audio RGB table must be {AUDIOMODE_CUSTOM_RGB_BYTES} bytes")
+
+    packets: list[bytes] = []
+    for packet_index, offset in enumerate(range(0, AUDIOMODE_CUSTOM_RGB_BYTES, AUDIOMODE_CUSTOM_RGB_CHUNK)):
+        chunk = rgb_data[offset : offset + AUDIOMODE_CUSTOM_RGB_CHUNK]
+        data = bytearray(PACKET_LENGTH)
+        data[0] = COMMAND_PREFIX
+        data[3] = 0x12
+        data[4] = len(chunk) + 2
+        packet_offset = packet_index * 0x38
+        data[5] = packet_offset & 0xFF
+        data[6] = packet_offset >> 8
+        data[7] = 0x00
+        data[8] = 0x00
+        data[9 : 9 + len(chunk)] = chunk
+        checksum = sum(data[3:]) & 0xFFFF
+        data[1] = checksum & 0xFF
+        data[2] = checksum >> 8
+        packets.append(bytes(data))
+    return packets
+
+
 def custom_rgb_sequence(rgb_data: bytes, apply_color: Rgb = Rgb(255, 0, 0), repeats: int = 1) -> list[bytes]:
     packets = [CUSTOM_RGB_ACTIVATE_PACKET]
     chunks = custom_rgb_chunks(rgb_data)
@@ -293,6 +327,16 @@ def openrgb_custom_rgb_apply_sequence(rgb_data: bytes, apply_color: Rgb = Rgb(25
     packets = openrgb_custom_rgb_chunks(rgb_data)
     packets.extend(evision_light_sequence(0x14, apply_color, brightness=4, speed=2))
     return packets
+
+
+def audio_stream_sequence(rgb_data: bytes) -> list[bytes]:
+    packets = list(AUDIOMODE_ENABLE_SEQUENCE)
+    packets.extend(audio_stream_chunks(rgb_data))
+    return packets
+
+
+def audio_stream_update_sequence(rgb_data: bytes) -> list[bytes]:
+    return audio_stream_chunks(rgb_data)
 
 
 def empty_custom_rgb_table() -> bytearray:
