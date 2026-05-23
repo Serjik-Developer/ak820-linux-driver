@@ -712,7 +712,7 @@ def _type1_target_radius(values: list[float]) -> float:
     if level < 0.04:
         return 0.0
     normalized = max(0.0, min(1.0, (level - 0.04) / 0.96))
-    return min(1.02, 0.48 + normalized ** 3.0 * 0.54)
+    return min(1.12, 0.48 + normalized ** 3.0 * 0.64)
 
 
 def _music_driver_style_frame(
@@ -746,7 +746,7 @@ def _music_driver_style_frame(
         if style == "type1":
             x_progress = center / max_center_x
             y_progress = (max_y - box.y) / max_y
-            progress = (x_progress + y_progress) / 2.0
+            progress = (x_progress + y_progress) / 2.0 + 0.25 * x_progress * y_progress
             if type1_radius is None:
                 type1_radius = _type1_target_radius(values)
             if type1_radius <= 0.0:
