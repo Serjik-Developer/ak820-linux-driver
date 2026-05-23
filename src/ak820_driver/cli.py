@@ -577,7 +577,7 @@ def _music_reactive(args: argparse.Namespace) -> int:
                         if silent_type1:
                             type1_radius = 0.0
                         elif target_radius > type1_radius:
-                            type1_radius = min(target_radius, type1_radius + 0.038)
+                            type1_radius = min(target_radius, type1_radius + 0.044)
                         else:
                             type1_radius = max(target_radius, type1_radius - 0.016)
                     else:
@@ -717,7 +717,7 @@ def _type1_target_radius(values: list[float]) -> float:
     if level < 0.035:
         return 0.0
     normalized = max(0.0, min(1.0, (level - 0.035) / 0.965))
-    return min(1.0, 0.34 + normalized ** 1.55 * 0.66)
+    return min(1.0, 0.36 + normalized ** 1.42 * 0.64)
 
 
 def _type1_key_position(index: int) -> tuple[float, float]:
