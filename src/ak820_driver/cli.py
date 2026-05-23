@@ -701,10 +701,6 @@ def _scale_color(color: Rgb, scale: float) -> Rgb:
     return Rgb(round(color.red * scale), round(color.green * scale), round(color.blue * scale))
 
 
-def _brighter_color(left: Rgb, right: Rgb) -> Rgb:
-    return Rgb(max(left.red, right.red), max(left.green, right.green), max(left.blue, right.blue))
-
-
 def _set_audio_index(frame: bytearray, index: int, color: Rgb) -> None:
     offset = index * 3
     if offset + 3 <= len(frame):
@@ -716,7 +712,7 @@ def _type1_target_radius(values: list[float]) -> float:
     if level < 0.04:
         return 0.0
     normalized = max(0.0, min(1.0, (level - 0.04) / 0.96))
-    return min(1.08, 0.30 + normalized ** 1.28 * 0.78)
+    return min(1.02, 0.44 + normalized ** 1.45 * 0.58)
 
 
 def _music_driver_style_frame(
@@ -750,9 +746,7 @@ def _music_driver_style_frame(
         if style == "type1":
             x_progress = center / max_center_x
             y_progress = (max_y - box.y) / max_y
-            diagonal = (x_progress + y_progress) / 2.0
-            off_axis = abs(x_progress - y_progress)
-            progress = diagonal + off_axis * 0.32
+            progress = (x_progress + y_progress) / 2.0
             if type1_radius is None:
                 type1_radius = _type1_target_radius(values)
             if type1_radius <= 0.0:
@@ -762,30 +756,21 @@ def _music_driver_style_frame(
                     frame[offset : offset + 3] = bytes((color.red, color.green, color.blue))
                 continue
             target = type1_radius
-            base_score = ((x_progress / 0.43) ** 2 + (y_progress / 0.58) ** 2) ** 0.5
-            if base_score <= 1.0:
-                base_intensity = (0.25 + (1.0 - base_score) * 0.75) * min(1.0, level * 1.75)
-                color = _scale_color(Rgb(255, 80, 0), base_intensity)
+            edge_width = 0.095 + level * 0.045
+            if progress <= target:
+                fill = 0.20 + 0.80 * min(1.0, progress / max(target, 0.01))
+                edge = max(0.0, 1.0 - (target - progress) / edge_width)
+                intensity = max(fill * min(1.0, level * 1.35), edge * min(1.0, level * 1.65))
+                wave_color = Rgb(255, 80, 0) if progress < 0.45 else Rgb(255, 165, 0)
+                color = _scale_color(wave_color, intensity)
+                if edge > 0.55:
+                    color = Rgb(
+                        max(color.red, round(255 * edge)),
+                        max(color.green, round(220 * edge)),
+                        max(color.blue, round(150 * edge)),
+                    )
             else:
                 color = Rgb(0, 0, 0)
-
-            corridor_width = 0.34 + target * 0.36
-            edge_width = 0.115 + level * 0.04
-            if progress <= target and off_axis <= corridor_width:
-                fill = 0.12 + 0.88 * min(1.0, progress / max(target, 0.01))
-                edge = max(0.0, 1.0 - (target - progress) / edge_width)
-                corridor_fade = max(0.0, 1.0 - off_axis / max(corridor_width, 0.01))
-                intensity = max(fill * min(1.0, level * 1.35), edge * min(1.0, level * 1.65))
-                intensity *= 0.55 + corridor_fade * 0.45
-                wave_color = Rgb(255, 80, 0) if diagonal < 0.45 else Rgb(255, 165, 0)
-                wave_color = _scale_color(wave_color, intensity)
-                if edge > 0.55:
-                    wave_color = Rgb(
-                        max(wave_color.red, round(255 * edge)),
-                        max(wave_color.green, round(220 * edge)),
-                        max(wave_color.blue, round(150 * edge)),
-                    )
-                color = _brighter_color(color, wave_color)
         elif style == "type2":
             wave = (center / max_x + phase) % 1.0
             color = palette[int(wave * len(palette)) % len(palette)]
