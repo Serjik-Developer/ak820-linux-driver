@@ -793,8 +793,8 @@ def _type2_sector_value(angle: float, values: list[float], peaks: list[float]) -
     return max(0.0, min(1.0, mixes[sector] + peak * 0.08))
 
 
-def _type2_spectrum_color(angle: float, distance: float, frame_index: int) -> Rgb:
-    hue = ((angle % 360.0) / 360.0 + frame_index * 0.002 + distance * 0.08) % 1.0
+def _type2_spectrum_color(angle: float, distance: float) -> Rgb:
+    hue = ((angle % 360.0) / 360.0 + distance * 0.12) % 1.0
     red, green, blue = colorsys.hsv_to_rgb(hue, 0.95, 1.0)
     return Rgb(round(red * 255), round(green * 255), round(blue * 255))
 
@@ -835,7 +835,6 @@ def _music_driver_style_frame(
     max_y = max(box.y for box in boxes) or 1
     band_width = max_x / 3.0
     level = _type1_level(values) if style == "type1" else max(values)
-    phase = frame_index * 0.18
     center_x = 0.49
     center_y = 0.52
     max_center_distance = ((max(center_x, 1.0 - center_x) ** 2 + max(center_y, 1.0 - center_y) ** 2) ** 0.5) or 1.0
@@ -902,7 +901,7 @@ def _music_driver_style_frame(
             radius = 0.13 + min(1.0, sector_level * sector_gain) ** 1.18 * 0.46
             core = max(0.0, 1.0 - distance / 0.17) * (0.42 + level * 0.58)
             ray = max(0.0, 1.0 - abs(distance - radius) / 0.11) * (0.22 + sector_level * 0.78)
-            ripple = max(0.0, 1.0 - abs((distance * 3.0 - phase * 1.8) % 1.0 - 0.5) * 2.0) * sector_level * 0.16
+            ripple = max(0.0, 1.0 - abs(distance - (0.20 + sector_level * 0.11)) / 0.09) * sector_level * 0.06
             right_zone = _type2_right_zone(values, peaks)
             far_right_zone = _type2_far_right_zone(values, peaks)
             right_power = max(right_zone, far_right_zone)
@@ -917,7 +916,7 @@ def _music_driver_style_frame(
             if x_progress > 0.76:
                 ray = max(ray, right_power * (x_progress - 0.76) * 1.00)
             intensity = max(core, ray, ripple, right_tail, right_power * max(0.0, x_progress - 0.84) * 0.85)
-            color = _scale_color(_type2_spectrum_color(angle, distance, frame_index), intensity)
+            color = _scale_color(_type2_spectrum_color(angle, distance), intensity)
         elif style == "type3":
             sweep = ((center / max_x) * 2.0 - phase) % 2.0
             intensity = max(0.0, 1.0 - abs(sweep - 1.0) * 1.8) * (0.25 + level * 0.75)
