@@ -915,6 +915,10 @@ def _music_driver_style_frame(
             if x_progress > 0.82:
                 right_tail = max(right_tail, far_right_zone * (x_progress - 0.82) * 3.40)
                 ray = max(ray, far_right_zone * (x_progress - 0.82) * 2.75)
+            if box.name in {"enter", "home", "page-up", "right-arrow"}:
+                edge_gate = 0.55 + max(0.0, x_progress - 0.70) * 0.90
+                right_tail = max(right_tail, far_right_zone * edge_gate)
+                ray = max(ray, far_right_zone * (0.50 + max(0.0, x_progress - 0.70) * 1.10))
             intensity = max(core, ray, ripple, right_tail, right_zone * max(0.0, x_progress - 0.68) * 0.85, far_right_zone * max(0.0, x_progress - 0.82) * 1.10)
             color = _scale_color(_type2_spectrum_color(angle, distance, frame_index), intensity)
         elif style == "type3":
