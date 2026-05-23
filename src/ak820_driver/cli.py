@@ -776,9 +776,11 @@ def _music_driver_style_frame(
             target = type1_radius
             axis_width = 0.22 + target * 0.38
             color_seed = _type1_random_color(box.index, progress, frame_index)
-            base_score = ((x_progress / 0.70) ** 2 + (y_progress / 0.74) ** 2) ** 0.5
+            lower_base_score = ((x_progress / 0.70) ** 2 + (y_progress / 0.74) ** 2) ** 0.5
+            upper_left_score = ((x_progress / 0.50) ** 2 + ((1.0 - y_progress) / 0.42) ** 2) ** 0.5
+            base_score = min(lower_base_score, upper_left_score)
             base_floor = 0.0
-            if base_score <= 1.0 and progress <= max(target, 0.56):
+            if base_score <= 1.0 and progress <= max(target, 0.64):
                 base_intensity = (0.30 + (1.0 - base_score) * 0.70) * min(1.0, level * 1.9)
                 if base_score <= 0.58:
                     base_intensity = max(base_intensity, 1.0 - base_score * 0.42)
