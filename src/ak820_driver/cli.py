@@ -799,6 +799,13 @@ def _type2_spectrum_color(angle: float, distance: float, frame_index: int) -> Rg
     return Rgb(round(red * 255), round(green * 255), round(blue * 255))
 
 
+def _type2_right_zone(values: list[float], peaks: list[float]) -> float:
+    bass, mid, high = values
+    peak = max(peaks)
+    zone = high * 0.85 + mid * 0.25 + bass * 0.10 + peak * 0.35
+    return max(0.0, min(1.0, zone))
+
+
 def _music_driver_style_frame(
     style: str,
     values: list[float],
@@ -889,10 +896,15 @@ def _music_driver_style_frame(
             ray = max(0.0, 1.0 - (distance - radius) / 0.11) if distance <= radius else 0.0
             ray *= 0.18 + sector_level * 0.82
             ripple = max(0.0, 1.0 - abs((distance * 3.0 - phase * 1.8) % 1.0 - 0.5) * 2.0) * sector_level * 0.20
+            right_zone = _type2_right_zone(values, peaks)
             right_tail = max(0.0, x_progress - 0.48) * (0.42 + level * 0.95 + sector_level * 0.25)
             if x_progress > 0.72:
                 right_tail = max(right_tail, (x_progress - 0.72) * (0.70 + level * 0.75))
-            intensity = max(core, ray, ripple, right_tail)
+            if x_progress > 0.56:
+                right_tail = max(right_tail, right_zone * (x_progress - 0.56) * 1.65)
+            if x_progress > 0.70:
+                ray = max(ray, right_zone * (x_progress - 0.70) * 2.10)
+            intensity = max(core, ray, ripple, right_tail, right_zone * max(0.0, x_progress - 0.68) * 0.85)
             color = _scale_color(_type2_spectrum_color(angle, distance, frame_index), intensity)
         elif style == "type3":
             sweep = ((center / max_x) * 2.0 - phase) % 2.0
