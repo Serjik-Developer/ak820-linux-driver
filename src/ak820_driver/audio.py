@@ -7,10 +7,19 @@ import signal
 import struct
 import subprocess
 from collections.abc import Iterator
+from dataclasses import dataclass
 
 
 class AudioCaptureError(RuntimeError):
     pass
+
+
+@dataclass(frozen=True)
+class AudioBands:
+    level: float
+    bass: float
+    mid: float
+    high: float
 
 
 def _sudo_user_ids() -> tuple[int, int] | None:
@@ -143,6 +152,25 @@ class PulseAudioLevelSource:
                 raise AudioCaptureError(message or "audio stream ended")
             yield rms_level(data)
 
+    def bands(self) -> Iterator[AudioBands]:
+        if self.process is None or self.process.stdout is None:
+            raise AudioCaptureError("audio source is not open")
+
+        bytes_per_sample = 2
+        frames = max(1, self.rate * self.chunk_ms // 1000)
+        chunk_size = frames * self.channels * bytes_per_sample
+        previous = (0.0, 0.0)
+        while True:
+            data = self.process.stdout.read(chunk_size)
+            if not data:
+                stderr = b""
+                if self.process.stderr is not None:
+                    stderr = self.process.stderr.read() or b""
+                message = stderr.decode(errors="replace").strip()
+                raise AudioCaptureError(message or "audio stream ended")
+            bands, previous = audio_bands(data, previous)
+            yield bands
+
 
 def rms_level(data: bytes) -> float:
     sample_count = len(data) // 2
@@ -152,3 +180,34 @@ def rms_level(data: bytes) -> float:
     square_sum = sum(sample * sample for sample in samples)
     rms = math.sqrt(square_sum / sample_count) / 32768.0
     return max(0.0, min(1.0, rms))
+
+
+def audio_bands(data: bytes, previous: tuple[float, float] = (0.0, 0.0)) -> tuple[AudioBands, tuple[float, float]]:
+    sample_count = len(data) // 2
+    if sample_count == 0:
+        return AudioBands(0.0, 0.0, 0.0, 0.0), previous
+
+    samples = struct.unpack_from(f"<{sample_count}h", data)
+    low_state, mid_state = previous
+    level_sum = bass_sum = mid_sum = high_sum = 0.0
+
+    for raw_sample in samples:
+        sample = raw_sample / 32768.0
+        low_state += 0.05 * (sample - low_state)
+        mid_state += 0.25 * (sample - mid_state)
+        bass = low_state
+        mid = mid_state - low_state
+        high = sample - mid_state
+        level_sum += sample * sample
+        bass_sum += bass * bass
+        mid_sum += mid * mid
+        high_sum += high * high
+
+    count = float(sample_count)
+    bands = AudioBands(
+        level=max(0.0, min(1.0, math.sqrt(level_sum / count))),
+        bass=max(0.0, min(1.0, math.sqrt(bass_sum / count) * 2.6)),
+        mid=max(0.0, min(1.0, math.sqrt(mid_sum / count) * 3.6)),
+        high=max(0.0, min(1.0, math.sqrt(high_sum / count) * 5.0)),
+    )
+    return bands, (low_state, mid_state)

@@ -212,9 +212,11 @@ def build_parser() -> argparse.ArgumentParser:
     music_parser.add_argument("--source", help="PulseAudio/PipeWire source, defaults to the current sink monitor")
     music_parser.add_argument("--fps", type=float, default=12.0, help="lighting updates per second")
     music_parser.add_argument("--duration", type=float, default=0.0, help="seconds to run; 0 means forever")
-    music_parser.add_argument("--gain", type=float, default=8.0, help="audio gain before mapping to brightness")
+    music_parser.add_argument("--gain", type=float, default=3.0, help="audio gain before mapping to brightness")
     music_parser.add_argument("--mode", type=int, default=6, help="EVision hardware mode to update; 6 is static")
     music_parser.add_argument("--color", type=_color, help="fixed foreground color; default cycles hue with loudness")
+    music_parser.add_argument("--style", choices=["smooth", "bars"], default="bars", help="smooth updates hardware mode; bars draws audio bands")
+    music_parser.add_argument("--decay", type=float, default=0.82, help="0..1 smoothing/decay amount")
     music_parser.add_argument("--dry-run", action="store_true", help="read audio and print levels without sending")
 
     return parser
@@ -523,17 +525,33 @@ def _music_reactive(args: argparse.Namespace) -> int:
     previous: tuple[int, Rgb] | None = None
     started = time.monotonic()
     smoothed = 0.0
+    decay = max(0.0, min(0.98, args.decay))
+    bar_state = [0.0, 0.0, 0.0]
 
     print(
         f"music-reactive source={source or 'default'} fps={fps:g} gain={args.gain:g}; Ctrl+C to stop",
         flush=True,
     )
     with PulseAudioLevelSource(source=source, chunk_ms=max(20, round(1000 / fps))) as audio:
-        for raw_level in audio.levels():
+        for bands in audio.bands():
             if args.duration > 0 and time.monotonic() - started >= args.duration:
                 return 0
 
-            smoothed = smoothed * 0.65 + raw_level * 0.35
+            if args.style == "bars":
+                values = [bands.bass * args.gain, bands.mid * args.gain, bands.high * args.gain]
+                for index, value in enumerate(values):
+                    value = max(0.0, min(1.0, value))
+                    bar_state[index] = max(value, bar_state[index] * decay)
+                table, apply_color = _music_bars_frame(bar_state)
+                if args.dry_run:
+                    print(f"bass={bar_state[0]:.3f} mid={bar_state[1]:.3f} high={bar_state[2]:.3f}")
+                else:
+                    result = controller.set_custom_rgb(table, apply_color=apply_color)
+                    print(f"bass={bar_state[0]:.2f} mid={bar_state[1]:.2f} high={bar_state[2]:.2f} via {result.device}", flush=True)
+                time.sleep(frame_delay)
+                continue
+
+            smoothed = smoothed * decay + bands.level * (1.0 - decay)
             level = max(0.0, min(1.0, smoothed * args.gain))
             brightness = max(0, min(5, round(level * 5)))
             color = args.color or _level_color(level)
@@ -554,6 +572,33 @@ def _level_color(level: float) -> Rgb:
     hue = 0.66 - max(0.0, min(1.0, level)) * 0.66
     red, green, blue = colorsys.hsv_to_rgb(hue, 1.0, max(0.08, min(1.0, level)))
     return Rgb(round(red * 255), round(green * 255), round(blue * 255))
+
+
+def _music_bars_frame(values: list[float]) -> tuple[bytes, Rgb]:
+    from .layout import layout_boxes
+    from .protocol import CUSTOM_RGB_SLOTS, set_rgb_slot
+
+    colors = (Rgb(0, 130, 255), Rgb(0, 255, 120), Rgb(255, 70, 0))
+    table = bytearray(CUSTOM_RGB_SLOTS * 3)
+    boxes = layout_boxes()
+    max_x = max(box.x + box.width for box in boxes)
+    max_y = max(box.y for box in boxes) or 1
+    band_width = max_x / 3.0
+    apply = colors[1]
+
+    for box in boxes:
+        center = box.x + box.width / 2
+        band = min(2, int(center / band_width))
+        height = round(max(0.0, min(1.0, values[band])) * (max_y + 1))
+        row_from_bottom = max_y - box.y
+        if row_from_bottom < height:
+            color = colors[band]
+            apply = color
+        else:
+            color = Rgb(0, 0, 0)
+        set_rgb_slot(table, box.index, color)
+
+    return bytes(table), apply
 
 
 def main(argv: list[str] | None = None) -> int:
