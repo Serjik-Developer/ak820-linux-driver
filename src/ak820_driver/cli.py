@@ -539,7 +539,6 @@ def _music_reactive(args: argparse.Namespace) -> int:
     bar_state = [0.0, 0.0, 0.0]
     use_hardware_stream = (args.engine == "hardware") or (args.engine == "auto" and args.style in {"bars", "type1", "type2", "type3", "type4"})
     fps = max(1.0, args.fps if args.fps > 0 else (90.0 if use_hardware_stream else 12.0))
-    frame_delay = 1.0 / fps
     audio_chunk_ms = max(5, round(1000 / fps)) if use_hardware_stream else max(20, round(1000 / fps))
     audio_stream_started = False
     type1_state = [0.0, 0.0, 0.0]
@@ -617,7 +616,6 @@ def _music_reactive(args: argparse.Namespace) -> int:
                         flush=True,
                     )
                 frame += 1
-                time.sleep(frame_delay)
                 continue
 
             smoothed = smoothed * decay + bands.level * (1.0 - decay)
@@ -631,8 +629,6 @@ def _music_reactive(args: argparse.Namespace) -> int:
                 result = controller.set_evision_light(args.mode, color, brightness=brightness, speed=2)
                 print(f"level={level:.2f} brightness={brightness} via {result.device}", flush=True)
                 previous = (brightness, color)
-
-            time.sleep(frame_delay)
 
     return 0
 
@@ -776,8 +772,12 @@ def _music_driver_style_frame(
             axis_width = 0.22 + target * 0.38
             color_seed = _type1_random_color(box.index, progress, frame_index)
             base_score = ((x_progress / 0.70) ** 2 + (y_progress / 0.74) ** 2) ** 0.5
+            base_floor = 0.0
             if base_score <= 1.0 and progress <= max(target, 0.56):
                 base_intensity = (0.30 + (1.0 - base_score) * 0.70) * min(1.0, level * 1.9)
+                if base_score <= 0.58:
+                    base_intensity = max(base_intensity, 1.0 - base_score * 0.42)
+                base_floor = base_intensity
                 color = _scale_color(color_seed, base_intensity)
             else:
                 color = Rgb(0, 0, 0)
@@ -789,6 +789,7 @@ def _music_driver_style_frame(
                 axis_fade = max(0.0, 1.0 - off_axis / max(axis_width, 0.01))
                 intensity = max(fill * min(1.0, level * 1.35), edge * min(1.0, level * 1.70))
                 intensity *= 0.50 + axis_fade * 0.50
+                intensity = max(intensity, base_floor)
                 color = _scale_color(color_seed, intensity)
                 if edge > 0.55:
                     edge_color = Rgb(
