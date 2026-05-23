@@ -878,10 +878,12 @@ def _music_driver_style_frame(
             dx = x_progress - center_x
             dy = y_progress - center_y
             distance = (dx * dx + dy * dy) ** 0.5 / max_center_distance
+            distance = max(0.0, distance - max(0.0, x_progress - center_x) * 0.30)
             angle = (math.degrees(math.atan2(dy, dx)) + 360.0) % 360.0
             sector_level = _type2_sector_value(angle, values, peaks)
             sector_gain = 1.0 + max(0.0, math.cos(math.radians(angle))) * 0.22
-            radius = 0.12 + min(1.0, sector_level * sector_gain) ** 1.35 * 0.76
+            right_bias = max(0.0, x_progress - center_x) * 0.42
+            radius = 0.12 + min(1.0, sector_level * sector_gain) ** 1.35 * 0.74 + right_bias
             core = max(0.0, 1.0 - distance / 0.18) * (0.35 + level * 0.65)
             ray = max(0.0, 1.0 - (distance - radius) / 0.09) if distance <= radius else 0.0
             ray *= 0.18 + sector_level * 0.82
