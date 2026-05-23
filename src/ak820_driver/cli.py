@@ -222,7 +222,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--style",
         choices=["smooth", "bars", "type1", "type1text", "type2", "type3", "type4"],
         default="type1",
-        help="audio visualization style; type1text overlays Spotify lyrics letters on top of type1",
+        help="audio visualization style; type1text is type1 with lyrics overlay",
+    )
+    music_parser.add_argument(
+        "--lyrics-overlay",
+        action="store_true",
+        help="overlay Spotify lyrics letters on top of any type-style music mode",
     )
     music_parser.add_argument("--decay", type=float, default=0.82, help="0..1 smoothing/decay amount")
     music_parser.add_argument(
@@ -547,7 +552,8 @@ def _music_reactive(args: argparse.Namespace) -> int:
     type1_state = [0.0, 0.0, 0.0]
     type1_peak = [0.0, 0.0, 0.0]
     type1_radius = 0.0
-    lyrics = SpotifyLyricsTracker() if args.style == "type1text" else None
+    lyrics_enabled = args.style == "type1text" or args.lyrics_overlay
+    lyrics = SpotifyLyricsTracker() if lyrics_enabled else None
     last_status = 0.0
     frame = 0
 
