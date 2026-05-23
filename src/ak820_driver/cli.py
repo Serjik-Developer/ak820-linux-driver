@@ -544,6 +544,7 @@ def _music_reactive(args: argparse.Namespace) -> int:
     audio_stream_started = False
     type1_state = [0.0, 0.0, 0.0]
     type1_peak = [0.0, 0.0, 0.0]
+    type1_radius = 0.0
     last_status = 0.0
     frame = 0
 
@@ -569,11 +570,19 @@ def _music_reactive(args: argparse.Namespace) -> int:
                             type1_state[index] = type1_state[index] * release + value * (1.0 - release)
                         peak_decay = 0.70 if args.style == "type1" else 0.93
                         type1_peak[index] = max(type1_state[index], type1_peak[index] * peak_decay)
+                    if args.style == "type1":
+                        target_radius = _type1_target_radius(type1_state)
+                        if target_radius > type1_radius:
+                            type1_radius = min(target_radius, type1_radius + 0.018)
+                        else:
+                            type1_radius = max(target_radius, type1_radius - 0.010)
+                    else:
+                        type1_radius = max(type1_state)
                     if use_hardware_stream:
-                        table, apply_color = _music_driver_style_frame(args.style, type1_state, type1_peak, frame)
+                        table, apply_color = _music_driver_style_frame(args.style, type1_state, type1_peak, frame, type1_radius)
                         apply_color = Rgb(255, 255, 255)
                     else:
-                        table, apply_color = _music_driver_style_frame(args.style, type1_state, type1_peak, frame)
+                        table, apply_color = _music_driver_style_frame(args.style, type1_state, type1_peak, frame, type1_radius)
                 else:
                     for index, value in enumerate(values):
                         value = max(0.0, min(1.0, value))
@@ -698,7 +707,20 @@ def _set_audio_index(frame: bytearray, index: int, color: Rgb) -> None:
         frame[offset : offset + 3] = bytes((color.red, color.green, color.blue))
 
 
-def _music_driver_style_frame(style: str, values: list[float], peaks: list[float], frame_index: int) -> tuple[bytes, Rgb]:
+def _type1_target_radius(values: list[float]) -> float:
+    level = max(values)
+    if level < 0.06:
+        return 0.0
+    return min(1.08, max(0.02, ((level - 0.06) / 0.94) ** 1.35 * 1.08))
+
+
+def _music_driver_style_frame(
+    style: str,
+    values: list[float],
+    peaks: list[float],
+    frame_index: int,
+    type1_radius: float | None = None,
+) -> tuple[bytes, Rgb]:
     from .layout import layout_boxes
 
     base_colors = (Rgb(0, 160, 255), Rgb(0, 255, 140), Rgb(255, 110, 0))
@@ -723,13 +745,15 @@ def _music_driver_style_frame(style: str, values: list[float], peaks: list[float
 
         if style == "type1":
             diagonal = (center + (max_y - box.y) * row_scale) / max_diagonal
-            if level < 0.06:
+            if type1_radius is None:
+                type1_radius = _type1_target_radius(values)
+            if type1_radius <= 0.0:
                 color = Rgb(0, 0, 0)
                 offset = slot * 3
                 if offset + 3 <= len(frame):
                     frame[offset : offset + 3] = bytes((color.red, color.green, color.blue))
                 continue
-            target = min(1.08, max(0.02, ((level - 0.06) / 0.94) ** 1.35 * 1.08))
+            target = type1_radius
             edge_width = 0.075 + level * 0.02
             if diagonal <= target:
                 fill = 0.10 + 0.90 * min(1.0, diagonal / max(target, 0.01))
