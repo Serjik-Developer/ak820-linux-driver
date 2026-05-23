@@ -11,6 +11,7 @@ from .controller import AK820Controller
 from .hidraw import HidrawError, list_hidraw_devices, packet_to_hex, read_report_descriptor
 from .input_events import find_keyboards, input_devices, read_key_events_multi
 from .keymap import INDEX_TO_KEY, key_index
+from .lyrics import SpotifyLyricsTracker
 from .pcapng import hid_reports_from_usbpcap
 from .protocol import (
     CUSTOM_RGB_SLOTS,
@@ -218,9 +219,9 @@ def build_parser() -> argparse.ArgumentParser:
     music_parser.add_argument("--color", type=_color, help="fixed foreground color; default cycles hue with loudness")
     music_parser.add_argument(
         "--style",
-        choices=["smooth", "bars", "type1", "type2", "type3", "type4"],
+        choices=["smooth", "bars", "type1", "type1text", "type2", "type3", "type4"],
         default="type1",
-        help="audio visualization style; type1..type4 mirror the Windows driver UI modes",
+        help="audio visualization style; type1text overlays Spotify lyrics letters on top of type1",
     )
     music_parser.add_argument("--decay", type=float, default=0.82, help="0..1 smoothing/decay amount")
     music_parser.add_argument(
@@ -537,13 +538,15 @@ def _music_reactive(args: argparse.Namespace) -> int:
     smoothed = 0.0
     decay = max(0.0, min(0.98, args.decay))
     bar_state = [0.0, 0.0, 0.0]
-    use_hardware_stream = (args.engine == "hardware") or (args.engine == "auto" and args.style in {"bars", "type1", "type2", "type3", "type4"})
+    driver_styles = {"bars", "type1", "type1text", "type2", "type3", "type4"}
+    use_hardware_stream = (args.engine == "hardware") or (args.engine == "auto" and args.style in driver_styles)
     fps = max(1.0, args.fps if args.fps > 0 else (90.0 if use_hardware_stream else 12.0))
     audio_chunk_ms = max(5, round(1000 / fps)) if use_hardware_stream else max(20, round(1000 / fps))
     audio_stream_started = False
     type1_state = [0.0, 0.0, 0.0]
     type1_peak = [0.0, 0.0, 0.0]
     type1_radius = 0.0
+    lyrics = SpotifyLyricsTracker() if args.style == "type1text" else None
     last_status = 0.0
     frame = 0
 
@@ -556,23 +559,26 @@ def _music_reactive(args: argparse.Namespace) -> int:
             if args.duration > 0 and time.monotonic() - started >= args.duration:
                 return 0
 
-            if args.style in {"bars", "type1", "type2", "type3", "type4"}:
+            if args.style in driver_styles:
                 values = [bands.bass * args.gain, bands.mid * args.gain, bands.high * args.gain]
-                if args.style in {"type1", "type2", "type3", "type4"}:
-                    silent_type1 = args.style == "type1" and max(values) < 0.015
+                active_word = None
+                lyrics_error = None
+                if args.style in {"type1", "type1text", "type2", "type3", "type4"}:
+                    type1_like = args.style in {"type1", "type1text"}
+                    silent_type1 = type1_like and max(values) < 0.015
                     for index, value in enumerate(values):
-                        scale = 0.38 if args.style == "type1" else 1.0
+                        scale = 0.38 if type1_like else 1.0
                         value = max(0.0, min(1.0, value * scale))
                         if silent_type1:
                             type1_state[index] = 0.0
                         elif value >= type1_state[index]:
                             type1_state[index] = value
                         else:
-                            release = 0.42 if args.style == "type1" else 0.78
+                            release = 0.42 if type1_like else 0.78
                             type1_state[index] = type1_state[index] * release + value * (1.0 - release)
-                        peak_decay = 0.70 if args.style == "type1" else 0.93
+                        peak_decay = 0.70 if type1_like else 0.93
                         type1_peak[index] = 0.0 if silent_type1 else max(type1_state[index], type1_peak[index] * peak_decay)
-                    if args.style == "type1":
+                    if type1_like:
                         target_radius = _type1_target_radius(type1_state)
                         if silent_type1:
                             type1_radius = 0.0
@@ -582,11 +588,16 @@ def _music_reactive(args: argparse.Namespace) -> int:
                             type1_radius = max(target_radius, type1_radius - 0.016)
                     else:
                         type1_radius = max(type1_state)
+                    frame_style = "type1" if args.style == "type1text" else args.style
                     if use_hardware_stream:
-                        table, apply_color = _music_driver_style_frame(args.style, type1_state, type1_peak, frame, type1_radius)
+                        table, apply_color = _music_driver_style_frame(frame_style, type1_state, type1_peak, frame, type1_radius)
                         apply_color = Rgb(255, 255, 255)
                     else:
-                        table, apply_color = _music_driver_style_frame(args.style, type1_state, type1_peak, frame, type1_radius)
+                        table, apply_color = _music_driver_style_frame(frame_style, type1_state, type1_peak, frame, type1_radius)
+                    if lyrics is not None:
+                        active_word, lyrics_error = lyrics.update()
+                        if active_word:
+                            table = _overlay_text_word(table, active_word)
                 else:
                     for index, value in enumerate(values):
                         value = max(0.0, min(1.0, value))
@@ -609,7 +620,7 @@ def _music_reactive(args: argparse.Namespace) -> int:
                     now = time.monotonic()
                     if now - last_status >= 1.0:
                         print(
-                            f"bass={active[0]:.2f} mid={active[1]:.2f} high={active[2]:.2f} via {result.device}",
+                            _music_status_line(active, result.device, active_word, lyrics_error),
                             flush=True,
                         )
                         last_status = now
@@ -642,6 +653,33 @@ def _level_color(level: float) -> Rgb:
     hue = 0.66 - max(0.0, min(1.0, level)) * 0.66
     red, green, blue = colorsys.hsv_to_rgb(hue, 1.0, max(0.08, min(1.0, level)))
     return Rgb(round(red * 255), round(green * 255), round(blue * 255))
+
+
+def _music_status_line(active: list[float], device: str, word: str | None, lyrics_error: str | None) -> str:
+    text = f"bass={active[0]:.2f} mid={active[1]:.2f} high={active[2]:.2f}"
+    if word:
+        text += f" word={word}"
+    elif lyrics_error:
+        text += f" lyrics={lyrics_error}"
+    return f"{text} via {device}"
+
+
+def _overlay_text_word(table: bytes, word: str) -> bytes:
+    from .layout import CHAR_TO_KEY
+
+    cyrillic_to_key = {
+        "й": "q", "ц": "w", "у": "e", "к": "r", "е": "t", "н": "y", "г": "u", "ш": "i", "щ": "o", "з": "p",
+        "х": "left-bracket", "ъ": "right-bracket", "ф": "a", "ы": "s", "в": "d", "а": "f", "п": "g", "р": "h",
+        "о": "j", "л": "k", "д": "l", "ж": "semicolon", "э": "apostrophe", "я": "z", "ч": "x", "с": "c",
+        "м": "v", "и": "b", "т": "n", "ь": "m", "б": "comma", "ю": "dot", "ё": "grave",
+    }
+    frame = bytearray(table)
+    for char in word.lower():
+        key = CHAR_TO_KEY.get(char) or cyrillic_to_key.get(char)
+        if not key:
+            continue
+        _set_audio_index(frame, key_index(key), Rgb(255, 0, 0))
+    return bytes(frame)
 
 
 def _music_bars_frame(values: list[float]) -> tuple[bytes, Rgb]:
