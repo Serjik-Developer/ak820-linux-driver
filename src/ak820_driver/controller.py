@@ -42,8 +42,10 @@ class AK820Controller:
         packets: list[bytes],
         transport_override: str | None = None,
         read_replies: bool = False,
+        delay: float | None = None,
     ) -> CommandResult:
         errors: list[str] = []
+        packet_delay = self.delay if delay is None else delay
         for candidate in self._candidate_devices():
             path = candidate.path if isinstance(candidate, HidrawDevice) else candidate
             try:
@@ -60,8 +62,8 @@ class AK820Controller:
                             transport.send_report(packet)
                         if read_replies:
                             transport.read_pending_reports()
-                        if self.delay:
-                            time.sleep(self.delay)
+                        if packet_delay:
+                            time.sleep(packet_delay)
                 return CommandResult(device=path, packets_sent=len(packets))
             except HidrawError as exc:
                 errors.append(str(exc))
@@ -93,10 +95,10 @@ class AK820Controller:
         )
 
     def set_audio_stream(self, rgb_data: bytes) -> CommandResult:
-        return self._send_sequence(audio_stream_sequence(rgb_data))
+        return self._send_sequence(audio_stream_sequence(rgb_data), delay=0.0)
 
     def update_audio_stream(self, rgb_data: bytes) -> CommandResult:
-        return self._send_sequence(audio_stream_update_sequence(rgb_data))
+        return self._send_sequence(audio_stream_update_sequence(rgb_data), delay=0.0)
 
     def apply_custom_rgb_openrgb(self, rgb_data: bytes, apply_color: Rgb = Rgb(255, 0, 0)) -> CommandResult:
         return self._send_sequence(

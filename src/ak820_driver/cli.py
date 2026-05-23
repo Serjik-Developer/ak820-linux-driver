@@ -535,13 +535,14 @@ def _music_reactive(args: argparse.Namespace) -> int:
     decay = max(0.0, min(0.98, args.decay))
     bar_state = [0.0, 0.0, 0.0]
     use_hardware_stream = (args.engine == "hardware") or (args.engine == "auto" and args.style == "bars")
+    audio_chunk_ms = 25 if use_hardware_stream else max(20, round(1000 / fps))
     audio_stream_started = False
 
     print(
         f"music-reactive source={source or 'default'} fps={fps:g} gain={args.gain:g} engine={args.engine}; Ctrl+C to stop",
         flush=True,
     )
-    with PulseAudioLevelSource(source=source, chunk_ms=max(20, round(1000 / fps))) as audio:
+    with PulseAudioLevelSource(source=source, chunk_ms=audio_chunk_ms) as audio:
         for bands in audio.bands():
             if args.duration > 0 and time.monotonic() - started >= args.duration:
                 return 0
