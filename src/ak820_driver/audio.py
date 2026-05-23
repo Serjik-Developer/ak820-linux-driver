@@ -4,6 +4,7 @@ import math
 import os
 import pwd
 import signal
+import select
 import struct
 import subprocess
 from collections.abc import Iterator
@@ -109,7 +110,7 @@ class PulseAudioLevelSource:
             "--format=s16le",
             f"--rate={self.rate}",
             f"--channels={self.channels}",
-            "--latency-msec=50",
+            f"--latency-msec={max(5, min(50, self.chunk_ms))}",
         ]
         if source:
             command.append(f"--device={source}")
@@ -160,8 +161,30 @@ class PulseAudioLevelSource:
         frames = max(1, self.rate * self.chunk_ms // 1000)
         chunk_size = frames * self.channels * bytes_per_sample
         previous = (0.0, 0.0)
+        fd = self.process.stdout.fileno()
+        os.set_blocking(fd, False)
+        buffer = bytearray()
         while True:
-            data = self.process.stdout.read(chunk_size)
+            select.select([fd], [], [])
+            while True:
+                try:
+                    data = os.read(fd, max(chunk_size * 8, 65536))
+                except BlockingIOError:
+                    break
+                if not data:
+                    stderr = b""
+                    if self.process.stderr is not None:
+                        stderr = self.process.stderr.read() or b""
+                    message = stderr.decode(errors="replace").strip()
+                    raise AudioCaptureError(message or "audio stream ended")
+                buffer.extend(data)
+
+            if len(buffer) < chunk_size:
+                continue
+
+            usable = len(buffer) // chunk_size * chunk_size
+            data = bytes(buffer[usable - chunk_size : usable])
+            del buffer[:usable]
             if not data:
                 stderr = b""
                 if self.process.stderr is not None:

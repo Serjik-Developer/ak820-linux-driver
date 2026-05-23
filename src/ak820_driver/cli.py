@@ -559,19 +559,24 @@ def _music_reactive(args: argparse.Namespace) -> int:
             if args.style in {"bars", "type1", "type2", "type3", "type4"}:
                 values = [bands.bass * args.gain, bands.mid * args.gain, bands.high * args.gain]
                 if args.style in {"type1", "type2", "type3", "type4"}:
+                    silent_type1 = args.style == "type1" and max(values) < 0.015
                     for index, value in enumerate(values):
                         scale = 0.38 if args.style == "type1" else 1.0
                         value = max(0.0, min(1.0, value * scale))
-                        if value >= type1_state[index]:
+                        if silent_type1:
+                            type1_state[index] = 0.0
+                        elif value >= type1_state[index]:
                             type1_state[index] = value
                         else:
                             release = 0.42 if args.style == "type1" else 0.78
                             type1_state[index] = type1_state[index] * release + value * (1.0 - release)
                         peak_decay = 0.70 if args.style == "type1" else 0.93
-                        type1_peak[index] = max(type1_state[index], type1_peak[index] * peak_decay)
+                        type1_peak[index] = 0.0 if silent_type1 else max(type1_state[index], type1_peak[index] * peak_decay)
                     if args.style == "type1":
                         target_radius = _type1_target_radius(type1_state)
-                        if target_radius > type1_radius:
+                        if silent_type1:
+                            type1_radius = 0.0
+                        elif target_radius > type1_radius:
                             type1_radius = min(target_radius, type1_radius + 0.038)
                         else:
                             type1_radius = max(target_radius, type1_radius - 0.016)
