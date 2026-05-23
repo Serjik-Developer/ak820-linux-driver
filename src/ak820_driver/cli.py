@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import colorsys
+import math
 import sys
 from pathlib import Path
 
@@ -775,6 +776,29 @@ def _type1_random_color(index: int, progress: float, frame_index: int) -> Rgb:
     return Rgb(round(red * 255), round(green * 255), round(blue * 255))
 
 
+def _type2_sector_value(angle: float, values: list[float], peaks: list[float]) -> float:
+    sector = int(((angle + 22.5) % 360.0) // 45.0)
+    bass, mid, high = values
+    peak = max(peaks)
+    mixes = (
+        bass * 0.75 + mid * 0.20 + high * 0.05,
+        bass * 0.45 + mid * 0.40 + high * 0.15,
+        mid * 0.60 + high * 0.35 + bass * 0.05,
+        high * 0.70 + mid * 0.25 + bass * 0.05,
+        high * 0.55 + mid * 0.35 + bass * 0.10,
+        mid * 0.55 + bass * 0.30 + high * 0.15,
+        bass * 0.65 + high * 0.25 + mid * 0.10,
+        bass * 0.50 + mid * 0.25 + high * 0.25,
+    )
+    return max(0.0, min(1.0, mixes[sector] + peak * 0.10))
+
+
+def _type2_spectrum_color(angle: float, distance: float, frame_index: int) -> Rgb:
+    hue = ((angle % 360.0) / 360.0 + frame_index * 0.002 + distance * 0.08) % 1.0
+    red, green, blue = colorsys.hsv_to_rgb(hue, 0.95, 1.0)
+    return Rgb(round(red * 255), round(green * 255), round(blue * 255))
+
+
 def _music_driver_style_frame(
     style: str,
     values: list[float],
@@ -794,6 +818,9 @@ def _music_driver_style_frame(
     band_width = max_x / 3.0
     level = _type1_level(values) if style == "type1" else max(values)
     phase = frame_index * 0.18
+    center_x = 5.2 / 15.0
+    center_y = (5 - 2.7) / 5.0
+    max_center_distance = ((max(center_x, 1.0 - center_x) ** 2 + max(center_y, 1.0 - center_y) ** 2) ** 0.5) or 1.0
 
     for slot, box in enumerate(boxes):
         center = box.x + box.width / 2
@@ -847,9 +874,19 @@ def _music_driver_style_frame(
                     )
                     color = Rgb(max(color.red, edge_color.red), max(color.green, edge_color.green), max(color.blue, edge_color.blue))
         elif style == "type2":
-            wave = (center / max_x + phase) % 1.0
-            color = palette[int(wave * len(palette)) % len(palette)]
-            color = _scale_color(color, 0.08 + level * 0.92)
+            x_progress, y_progress = _type1_key_position(box.index)
+            dx = x_progress - center_x
+            dy = y_progress - center_y
+            distance = (dx * dx + dy * dy) ** 0.5 / max_center_distance
+            angle = (math.degrees(math.atan2(dy, dx)) + 360.0) % 360.0
+            sector_level = _type2_sector_value(angle, values, peaks)
+            radius = 0.14 + sector_level * 0.92
+            core = max(0.0, 1.0 - distance / 0.22) * (0.35 + level * 0.65)
+            ray = max(0.0, 1.0 - (distance - radius) / 0.11) if distance <= radius else 0.0
+            ray *= 0.18 + sector_level * 0.82
+            ripple = max(0.0, 1.0 - abs((distance * 3.0 - phase * 1.8) % 1.0 - 0.5) * 2.0) * sector_level * 0.20
+            intensity = max(core, ray, ripple)
+            color = _scale_color(_type2_spectrum_color(angle, distance, frame_index), intensity)
         elif style == "type3":
             sweep = ((center / max_x) * 2.0 - phase) % 2.0
             intensity = max(0.0, 1.0 - abs(sweep - 1.0) * 1.8) * (0.25 + level * 0.75)
