@@ -560,12 +560,15 @@ def _music_reactive(args: argparse.Namespace) -> int:
                 values = [bands.bass * args.gain, bands.mid * args.gain, bands.high * args.gain]
                 if args.style in {"type1", "type2", "type3", "type4"}:
                     for index, value in enumerate(values):
-                        value = max(0.0, min(1.0, value))
+                        scale = 0.55 if args.style == "type1" else 1.0
+                        value = max(0.0, min(1.0, value * scale))
                         if value >= type1_state[index]:
                             type1_state[index] = value
                         else:
-                            type1_state[index] = type1_state[index] * 0.78 + value * 0.22
-                        type1_peak[index] = max(type1_state[index], type1_peak[index] * 0.93)
+                            release = 0.62 if args.style == "type1" else 0.78
+                            type1_state[index] = type1_state[index] * release + value * (1.0 - release)
+                        peak_decay = 0.82 if args.style == "type1" else 0.93
+                        type1_peak[index] = max(type1_state[index], type1_peak[index] * peak_decay)
                     if use_hardware_stream:
                         table, apply_color = _music_driver_style_frame(args.style, type1_state, type1_peak, frame)
                         apply_color = Rgb(255, 255, 255)
@@ -719,11 +722,11 @@ def _music_driver_style_frame(style: str, values: list[float], peaks: list[float
 
         if style == "type1":
             distance = ((center - origin_x) ** 2 + (box.y * row_scale - origin_y) ** 2) ** 0.5 / max_distance
-            radius = max(0.03, min(1.0, peaks[0] * 0.78 + peaks[1] * 0.16 + peaks[2] * 0.06))
+            radius = max(0.03, min(1.0, level * 1.12))
             edge = radius - distance
             if edge >= 0:
                 hot_edge = max(0.0, 1.0 - edge * 8.0)
-                body = max(0.18, min(1.0, level * 0.75 + 0.25))
+                body = max(0.10, min(1.0, level * 0.95 + 0.05))
                 base = Rgb(255, 80, 0) if distance < 0.35 else Rgb(255, 170, 0)
                 color = _scale_color(base, body)
                 if hot_edge > 0.35:
