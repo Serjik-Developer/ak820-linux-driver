@@ -707,12 +707,22 @@ def _set_audio_index(frame: bytearray, index: int, color: Rgb) -> None:
         frame[offset : offset + 3] = bytes((color.red, color.green, color.blue))
 
 
+def _type1_level(values: list[float]) -> float:
+    return max(0.0, min(1.0, values[0] * 0.55 + values[1] * 0.30 + values[2] * 0.15))
+
+
 def _type1_target_radius(values: list[float]) -> float:
-    level = max(values)
-    if level < 0.04:
+    level = _type1_level(values)
+    if level < 0.035:
         return 0.0
-    normalized = max(0.0, min(1.0, (level - 0.04) / 0.96))
-    return min(1.12, 0.48 + normalized ** 3.0 * 0.64)
+    normalized = max(0.0, min(1.0, (level - 0.035) / 0.965))
+    return min(0.98, 0.32 + normalized ** 1.75 * 0.66)
+
+
+def _type1_key_position(index: int) -> tuple[float, float]:
+    column = index // 8
+    row = min(index % 8, 5)
+    return column / 15.0, (5 - row) / 5.0
 
 
 def _music_driver_style_frame(
@@ -732,9 +742,8 @@ def _music_driver_style_frame(
     max_x = max(box.x + box.width for box in boxes)
     max_y = max(box.y for box in boxes) or 1
     band_width = max_x / 3.0
-    level = max(values)
+    level = _type1_level(values) if style == "type1" else max(values)
     phase = frame_index * 0.18
-    max_center_x = max(box.x + box.width / 2 for box in boxes) or 1.0
 
     for slot, box in enumerate(boxes):
         center = box.x + box.width / 2
@@ -744,9 +753,9 @@ def _music_driver_style_frame(
         row_from_bottom = max_y - box.y
 
         if style == "type1":
-            x_progress = center / max_center_x
-            y_progress = (max_y - box.y) / max_y
-            progress = (x_progress + y_progress) / 2.0 + 0.25 * x_progress * y_progress
+            x_progress, y_progress = _type1_key_position(box.index)
+            progress = (x_progress + y_progress) / 2.0
+            off_axis = abs(y_progress - x_progress)
             if type1_radius is None:
                 type1_radius = _type1_target_radius(values)
             if type1_radius <= 0.0:
@@ -756,21 +765,30 @@ def _music_driver_style_frame(
                     frame[offset : offset + 3] = bytes((color.red, color.green, color.blue))
                 continue
             target = type1_radius
-            edge_width = 0.095 + level * 0.045
-            if progress <= target:
-                fill = 0.20 + 0.80 * min(1.0, progress / max(target, 0.01))
+            axis_width = 0.22 + target * 0.38
+            base_score = ((x_progress / 0.46) ** 2 + (y_progress / 0.52) ** 2) ** 0.5
+            if base_score <= 1.0 and progress <= max(target, 0.42):
+                base_intensity = (0.20 + (1.0 - base_score) * 0.80) * min(1.0, level * 1.65)
+                color = _scale_color(Rgb(255, 80, 0), base_intensity)
+            else:
+                color = Rgb(0, 0, 0)
+
+            if progress <= target and off_axis <= axis_width:
+                edge_width = 0.085 + level * 0.035
+                fill = 0.16 + 0.84 * min(1.0, progress / max(target, 0.01))
                 edge = max(0.0, 1.0 - (target - progress) / edge_width)
-                intensity = max(fill * min(1.0, level * 1.35), edge * min(1.0, level * 1.65))
+                axis_fade = max(0.0, 1.0 - off_axis / max(axis_width, 0.01))
+                intensity = max(fill * min(1.0, level * 1.35), edge * min(1.0, level * 1.70))
+                intensity *= 0.50 + axis_fade * 0.50
                 wave_color = Rgb(255, 80, 0) if progress < 0.45 else Rgb(255, 165, 0)
                 color = _scale_color(wave_color, intensity)
                 if edge > 0.55:
-                    color = Rgb(
-                        max(color.red, round(255 * edge)),
-                        max(color.green, round(220 * edge)),
-                        max(color.blue, round(150 * edge)),
+                    edge_color = Rgb(
+                        max(color.red, round(255 * edge * axis_fade)),
+                        max(color.green, round(220 * edge * axis_fade)),
+                        max(color.blue, round(150 * edge * axis_fade)),
                     )
-            else:
-                color = Rgb(0, 0, 0)
+                    color = Rgb(max(color.red, edge_color.red), max(color.green, edge_color.green), max(color.blue, edge_color.blue))
         elif style == "type2":
             wave = (center / max_x + phase) % 1.0
             color = palette[int(wave * len(palette)) % len(palette)]

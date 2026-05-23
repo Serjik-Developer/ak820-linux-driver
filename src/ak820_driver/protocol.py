@@ -22,10 +22,10 @@ CUSTOM_RGB_PAYLOAD_BYTES = CUSTOM_RGB_CHUNK * 7
 OPENRGB_CUSTOM_RGB_SLOTS = 126
 OPENRGB_CUSTOM_RGB_BYTES = OPENRGB_CUSTOM_RGB_SLOTS * 3
 OPENRGB_CUSTOM_RGB_CHUNK = 0x36
-# Windows audio mode uses seven 0x12 reports with 54-byte RGB payload slices
-# and a shorter tail packet. The payload layout matches the captured stream.
-AUDIOMODE_CUSTOM_RGB_BYTES = 364
-AUDIOMODE_CUSTOM_RGB_CHUNK = 0x36
+# Windows audio mode uses seven 0x12 reports: six full 56-byte payloads
+# and a 42-byte tail. That is 126 RGB slots, matching the captured stream.
+AUDIOMODE_CUSTOM_RGB_BYTES = 126 * 3
+AUDIOMODE_CUSTOM_RGB_CHUNK = 0x38
 AUDIOMODE_ENABLE_SEQUENCE = (
     bytes.fromhex("04 20 00 1a 06 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"),
     bytes.fromhex("04 01 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"),
@@ -286,13 +286,12 @@ def audio_stream_chunks(rgb_data: bytes) -> list[bytes]:
         data = bytearray(PACKET_LENGTH)
         data[0] = COMMAND_PREFIX
         data[3] = 0x12
-        data[4] = len(chunk) + 2
+        data[4] = len(chunk)
         packet_offset = packet_index * 0x38
         data[5] = packet_offset & 0xFF
         data[6] = packet_offset >> 8
         data[7] = 0x00
-        data[8] = 0x00
-        data[9 : 9 + len(chunk)] = chunk
+        data[8 : 8 + len(chunk)] = chunk
         checksum = sum(data[3:]) & 0xFFFF
         data[1] = checksum & 0xFF
         data[2] = checksum >> 8
