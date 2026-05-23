@@ -577,7 +577,7 @@ def _music_reactive(args: argparse.Namespace) -> int:
                         if silent_type1:
                             type1_radius = 0.0
                         elif target_radius > type1_radius:
-                            type1_radius = min(target_radius, type1_radius + 0.044)
+                            type1_radius = min(target_radius, type1_radius + 0.056)
                         else:
                             type1_radius = max(target_radius, type1_radius - 0.016)
                     else:
@@ -709,7 +709,10 @@ def _set_audio_index(frame: bytearray, index: int, color: Rgb) -> None:
 
 
 def _type1_level(values: list[float]) -> float:
-    return max(0.0, min(1.0, values[0] * 0.55 + values[1] * 0.30 + values[2] * 0.15))
+    weighted = values[0] * 0.52 + values[1] * 0.28 + values[2] * 0.20
+    punch = max(values)
+    level = max(weighted, punch * 0.82) + max(0.0, punch - 0.45) * 0.18
+    return max(0.0, min(1.0, level))
 
 
 def _type1_target_radius(values: list[float]) -> float:
@@ -717,7 +720,7 @@ def _type1_target_radius(values: list[float]) -> float:
     if level < 0.035:
         return 0.0
     normalized = max(0.0, min(1.0, (level - 0.035) / 0.965))
-    return min(1.0, 0.36 + normalized ** 1.42 * 0.64)
+    return min(1.0, 0.36 + normalized ** 1.25 * 0.64)
 
 
 def _type1_key_position(index: int) -> tuple[float, float]:
@@ -781,7 +784,7 @@ def _music_driver_style_frame(
             base_score = min(lower_base_score, upper_left_score)
             base_floor = 0.0
             if base_score <= 1.0 and progress <= max(target, 0.64):
-                base_intensity = (0.30 + (1.0 - base_score) * 0.70) * min(1.0, level * 1.9)
+                base_intensity = (0.30 + (1.0 - base_score) * 0.70) * min(1.0, level * 2.1)
                 if base_score <= 0.58:
                     base_intensity = max(base_intensity, 1.0 - base_score * 0.42)
                 base_floor = base_intensity
@@ -794,7 +797,7 @@ def _music_driver_style_frame(
                 fill = 0.16 + 0.84 * min(1.0, progress / max(target, 0.01))
                 edge = max(0.0, 1.0 - (target - progress) / edge_width)
                 axis_fade = max(0.0, 1.0 - off_axis / max(axis_width, 0.01))
-                intensity = max(fill * min(1.0, level * 1.35), edge * min(1.0, level * 1.70))
+                intensity = max(fill * min(1.0, level * 1.55), edge * min(1.0, level * 1.95))
                 intensity *= 0.50 + axis_fade * 0.50
                 intensity = max(intensity, base_floor)
                 color = _scale_color(color_seed, intensity)
