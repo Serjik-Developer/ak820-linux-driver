@@ -689,12 +689,6 @@ def _scale_color(color: Rgb, scale: float) -> Rgb:
     return Rgb(round(color.red * scale), round(color.green * scale), round(color.blue * scale))
 
 
-def _set_audio_key(frame: bytearray, index: int, color: Rgb) -> None:
-    offset = index * 3
-    if offset + 3 <= len(frame):
-        frame[offset : offset + 3] = bytes((color.red, color.green, color.blue))
-
-
 def _music_driver_style_frame(style: str, values: list[float], peaks: list[float], frame_index: int) -> tuple[bytes, Rgb]:
     from .layout import layout_boxes
 
@@ -759,12 +753,9 @@ def _music_driver_style_frame(style: str, values: list[float], peaks: list[float
         else:
             color = Rgb(0, 0, 0)
 
-        if style == "type1":
-            _set_audio_key(frame, box.index, color)
-        else:
-            offset = slot * 3
-            if offset + 3 <= len(frame):
-                frame[offset : offset + 3] = bytes((color.red, color.green, color.blue))
+        offset = slot * 3
+        if offset + 3 <= len(frame):
+            frame[offset : offset + 3] = bytes((color.red, color.green, color.blue))
 
     return bytes(frame), peak_color
 
