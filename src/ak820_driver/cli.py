@@ -573,9 +573,9 @@ def _music_reactive(args: argparse.Namespace) -> int:
                     if args.style == "type1":
                         target_radius = _type1_target_radius(type1_state)
                         if target_radius > type1_radius:
-                            type1_radius = min(target_radius, type1_radius + 0.018)
+                            type1_radius = min(target_radius, type1_radius + 0.030)
                         else:
-                            type1_radius = max(target_radius, type1_radius - 0.010)
+                            type1_radius = max(target_radius, type1_radius - 0.012)
                     else:
                         type1_radius = max(type1_state)
                     if use_hardware_stream:
@@ -711,7 +711,8 @@ def _type1_target_radius(values: list[float]) -> float:
     level = max(values)
     if level < 0.06:
         return 0.0
-    return min(1.08, max(0.02, ((level - 0.06) / 0.94) ** 1.35 * 1.08))
+    normalized = max(0.0, min(1.0, (level - 0.06) / 0.94))
+    return min(1.08, 0.28 + normalized ** 1.45 * 0.80)
 
 
 def _music_driver_style_frame(
@@ -754,7 +755,7 @@ def _music_driver_style_frame(
                     frame[offset : offset + 3] = bytes((color.red, color.green, color.blue))
                 continue
             target = type1_radius
-            edge_width = 0.075 + level * 0.02
+            edge_width = 0.105 + level * 0.035
             if diagonal <= target:
                 fill = 0.10 + 0.90 * min(1.0, diagonal / max(target, 0.01))
                 edge = max(0.0, 1.0 - (target - diagonal) / edge_width)
