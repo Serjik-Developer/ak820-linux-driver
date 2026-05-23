@@ -725,6 +725,14 @@ def _type1_key_position(index: int) -> tuple[float, float]:
     return column / 15.0, (5 - row) / 5.0
 
 
+def _type1_random_color(index: int, progress: float, frame_index: int) -> Rgb:
+    seed = (index * 1103515245 + 12345) & 0xFFFFFFFF
+    base_hue = ((seed >> 8) & 0xFFFF) / 0x10000
+    hue = (base_hue + progress * 0.22 + frame_index * 0.004) % 1.0
+    red, green, blue = colorsys.hsv_to_rgb(hue, 0.92, 1.0)
+    return Rgb(round(red * 255), round(green * 255), round(blue * 255))
+
+
 def _music_driver_style_frame(
     style: str,
     values: list[float],
@@ -766,10 +774,11 @@ def _music_driver_style_frame(
                 continue
             target = type1_radius
             axis_width = 0.22 + target * 0.38
-            base_score = ((x_progress / 0.46) ** 2 + (y_progress / 0.52) ** 2) ** 0.5
-            if base_score <= 1.0 and progress <= max(target, 0.42):
-                base_intensity = (0.20 + (1.0 - base_score) * 0.80) * min(1.0, level * 1.65)
-                color = _scale_color(Rgb(255, 80, 0), base_intensity)
+            color_seed = _type1_random_color(box.index, progress, frame_index)
+            base_score = ((x_progress / 0.62) ** 2 + (y_progress / 0.66) ** 2) ** 0.5
+            if base_score <= 1.0 and progress <= max(target, 0.50):
+                base_intensity = (0.28 + (1.0 - base_score) * 0.72) * min(1.0, level * 1.85)
+                color = _scale_color(color_seed, base_intensity)
             else:
                 color = Rgb(0, 0, 0)
 
@@ -780,8 +789,7 @@ def _music_driver_style_frame(
                 axis_fade = max(0.0, 1.0 - off_axis / max(axis_width, 0.01))
                 intensity = max(fill * min(1.0, level * 1.35), edge * min(1.0, level * 1.70))
                 intensity *= 0.50 + axis_fade * 0.50
-                wave_color = Rgb(255, 80, 0) if progress < 0.45 else Rgb(255, 165, 0)
-                color = _scale_color(wave_color, intensity)
+                color = _scale_color(color_seed, intensity)
                 if edge > 0.55:
                     edge_color = Rgb(
                         max(color.red, round(255 * edge * axis_fade)),
