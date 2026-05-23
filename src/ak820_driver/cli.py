@@ -817,6 +817,36 @@ def _type2_key_position(box, max_x: float, max_y: float) -> tuple[float, float]:
     return (box.x + box.width / 2) / max_x, box.y / max_y
 
 
+def _type2_center_point(boxes) -> tuple[float, float]:
+    anchors: list[tuple[float, float]] = []
+    for name in ("y", "u", "h", "j"):
+        box = next((box for box in boxes if box.name == name), None)
+        if box is not None:
+            anchors.append((box.x + box.width / 2, float(box.y)))
+    if not anchors:
+        return 0.49, 0.52
+    return (
+        sum(x for x, _ in anchors) / len(anchors),
+        sum(y for _, y in anchors) / len(anchors),
+    )
+
+
+def _type2_sector_mix(angle: float, values: list[float]) -> float:
+    bass, mid, high = values
+    sector = int(((angle + 22.5) % 360.0) // 45.0)
+    mixes = (
+        high * 0.62 + mid * 0.24 + bass * 0.14,
+        high * 0.54 + mid * 0.30 + bass * 0.16,
+        mid * 0.58 + high * 0.22 + bass * 0.20,
+        mid * 0.52 + bass * 0.32 + high * 0.16,
+        bass * 0.60 + mid * 0.24 + high * 0.16,
+        bass * 0.70 + mid * 0.18 + high * 0.12,
+        bass * 0.52 + mid * 0.26 + high * 0.22,
+        mid * 0.36 + high * 0.34 + bass * 0.30,
+    )
+    return max(0.0, min(1.0, mixes[sector]))
+
+
 def _music_driver_style_frame(
     style: str,
     values: list[float],
@@ -835,8 +865,10 @@ def _music_driver_style_frame(
     max_y = max(box.y for box in boxes) or 1
     band_width = max_x / 3.0
     level = _type1_level(values) if style == "type1" else max(values)
-    center_x = 0.49
-    center_y = 0.52
+    phase = frame_index * 0.18
+    center_raw_x, center_raw_y = _type2_center_point(boxes)
+    center_x = center_raw_x / max_x
+    center_y = center_raw_y / max_y
     max_center_distance = ((max(center_x, 1.0 - center_x) ** 2 + max(center_y, 1.0 - center_y) ** 2) ** 0.5) or 1.0
 
     for slot, box in enumerate(boxes):
@@ -894,28 +926,16 @@ def _music_driver_style_frame(
             x_progress, y_progress = _type2_key_position(box, max_x, max_y)
             dx = x_progress - center_x
             dy = y_progress - center_y
-            distance = ((dx * dx * 1.06) + (dy * dy * 0.94)) ** 0.5 / max_center_distance
+            distance = ((dx * dx * 0.98) + (dy * dy * 1.02)) ** 0.5 / max_center_distance
             angle = (math.degrees(math.atan2(dy, dx)) + 360.0) % 360.0
-            sector_level = _type2_sector_value(angle, values, peaks)
-            sector_gain = 1.0 + max(0.0, math.cos(math.radians(angle))) * 0.18
-            radius = 0.13 + min(1.0, sector_level * sector_gain) ** 1.18 * 0.46
-            core = max(0.0, 1.0 - distance / 0.17) * (0.42 + level * 0.58)
-            ray = max(0.0, 1.0 - abs(distance - radius) / 0.11) * (0.22 + sector_level * 0.78)
-            ripple = max(0.0, 1.0 - abs(distance - (0.20 + sector_level * 0.11)) / 0.09) * sector_level * 0.06
-            right_zone = _type2_right_zone(values, peaks)
-            far_right_zone = _type2_far_right_zone(values, peaks)
-            right_power = max(right_zone, far_right_zone)
-            if right_power < 0.42:
-                right_power = 0.0
-            right_tail = 0.0
-            if x_progress > 0.71:
-                right_tail = max(right_tail, right_power * (x_progress - 0.71) * 1.10)
-            if x_progress > 0.82:
-                right_tail = max(right_tail, right_power * (x_progress - 0.82) * 2.20)
-                ray = max(ray, right_power * (x_progress - 0.82) * 1.75)
-            if x_progress > 0.76:
-                ray = max(ray, right_power * (x_progress - 0.76) * 1.00)
-            intensity = max(core, ray, ripple, right_tail, right_power * max(0.0, x_progress - 0.84) * 0.85)
+            sector_level = _type2_sector_mix(angle, values)
+            peak_boost = max(peaks) * 0.10
+            radius = 0.10 + min(1.0, sector_level + peak_boost) ** 1.22 * 0.58
+            core = max(0.0, 1.0 - distance / 0.15) * (0.48 + level * 0.52)
+            ring = max(0.0, 1.0 - abs(distance - radius) / 0.08) * (0.22 + sector_level * 0.78)
+            ripple = max(0.0, 1.0 - abs(distance - (0.16 + sector_level * 0.08)) / 0.07) * sector_level * 0.10
+            directional = max(0.0, 1.0 - abs(math.sin(math.radians(angle))) * 0.55) * sector_level * 0.18
+            intensity = max(core, ring, ripple, directional)
             color = _scale_color(_type2_spectrum_color(angle, distance), intensity)
         elif style == "type3":
             sweep = ((center / max_x) * 2.0 - phase) % 2.0
