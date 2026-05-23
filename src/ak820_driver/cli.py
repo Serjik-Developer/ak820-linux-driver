@@ -211,12 +211,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     music_parser = subparsers.add_parser("music-reactive", help="drive hardware lighting from PipeWire/PulseAudio output level")
     music_parser.add_argument("--source", help="PulseAudio/PipeWire source, defaults to the current sink monitor")
-    music_parser.add_argument("--fps", type=float, default=12.0, help="lighting updates per second")
+    music_parser.add_argument("--fps", type=float, default=0.0, help="lighting updates per second; 0 chooses the driver-like default")
     music_parser.add_argument("--duration", type=float, default=0.0, help="seconds to run; 0 means forever")
     music_parser.add_argument("--gain", type=float, default=3.0, help="audio gain before mapping to brightness")
     music_parser.add_argument("--mode", type=int, default=6, help="EVision hardware mode to update; 6 is static")
     music_parser.add_argument("--color", type=_color, help="fixed foreground color; default cycles hue with loudness")
-    music_parser.add_argument("--style", choices=["smooth", "bars", "type1"], default="bars", help="smooth updates hardware mode; bars draws audio bands")
+    music_parser.add_argument(
+        "--style",
+        choices=["smooth", "bars", "type1", "type2", "type3", "type4"],
+        default="type1",
+        help="audio visualization style; type1..type4 mirror the Windows driver UI modes",
+    )
     music_parser.add_argument("--decay", type=float, default=0.82, help="0..1 smoothing/decay amount")
     music_parser.add_argument(
         "--engine",
@@ -525,8 +530,6 @@ def _animate(args: argparse.Namespace) -> int:
 def _music_reactive(args: argparse.Namespace) -> int:
     import time
 
-    fps = max(1.0, args.fps)
-    frame_delay = 1.0 / fps
     source = args.source or default_monitor_source()
     controller = AK820Controller(args.hidraw, transport=args.transport)
     previous: tuple[int, Rgb] | None = None
@@ -534,11 +537,15 @@ def _music_reactive(args: argparse.Namespace) -> int:
     smoothed = 0.0
     decay = max(0.0, min(0.98, args.decay))
     bar_state = [0.0, 0.0, 0.0]
-    use_hardware_stream = (args.engine == "hardware") or (args.engine == "auto" and args.style in {"bars", "type1"})
-    audio_chunk_ms = 25 if use_hardware_stream else max(20, round(1000 / fps))
+    use_hardware_stream = (args.engine == "hardware") or (args.engine == "auto" and args.style in {"bars", "type1", "type2", "type3", "type4"})
+    fps = max(1.0, args.fps if args.fps > 0 else (90.0 if use_hardware_stream else 12.0))
+    frame_delay = 1.0 / fps
+    audio_chunk_ms = max(5, round(1000 / fps)) if use_hardware_stream else max(20, round(1000 / fps))
     audio_stream_started = False
     type1_state = [0.0, 0.0, 0.0]
     type1_peak = [0.0, 0.0, 0.0]
+    last_status = 0.0
+    frame = 0
 
     print(
         f"music-reactive source={source or 'default'} fps={fps:g} gain={args.gain:g} engine={args.engine}; Ctrl+C to stop",
@@ -549,9 +556,9 @@ def _music_reactive(args: argparse.Namespace) -> int:
             if args.duration > 0 and time.monotonic() - started >= args.duration:
                 return 0
 
-            if args.style in {"bars", "type1"}:
+            if args.style in {"bars", "type1", "type2", "type3", "type4"}:
                 values = [bands.bass * args.gain, bands.mid * args.gain, bands.high * args.gain]
-                if args.style == "type1":
+                if args.style in {"type1", "type2", "type3", "type4"}:
                     for index, value in enumerate(values):
                         value = max(0.0, min(1.0, value))
                         if value >= type1_state[index]:
@@ -560,10 +567,10 @@ def _music_reactive(args: argparse.Namespace) -> int:
                             type1_state[index] = type1_state[index] * 0.78 + value * 0.22
                         type1_peak[index] = max(type1_state[index], type1_peak[index] * 0.93)
                     if use_hardware_stream:
-                        table, apply_color = _music_type1_frame(type1_state, type1_peak)
+                        table, apply_color = _music_driver_style_frame(args.style, type1_state, type1_peak, frame)
                         apply_color = Rgb(255, 255, 255)
                     else:
-                        table, apply_color = _music_type1_frame_software(type1_state, type1_peak)
+                        table, apply_color = _music_driver_style_frame(args.style, type1_state, type1_peak, frame)
                 else:
                     for index, value in enumerate(values):
                         value = max(0.0, min(1.0, value))
@@ -574,26 +581,30 @@ def _music_reactive(args: argparse.Namespace) -> int:
                     else:
                         table, apply_color = _music_bars_frame(bar_state)
                 if args.dry_run:
-                    active = type1_state if args.style == "type1" else bar_state
+                    active = type1_state if args.style.startswith("type") else bar_state
                     print(f"bass={active[0]:.3f} mid={active[1]:.3f} high={active[2]:.3f}")
                 elif use_hardware_stream:
-                    active = type1_state if args.style == "type1" else bar_state
+                    active = type1_state if args.style.startswith("type") else bar_state
                     if not audio_stream_started:
                         result = controller.set_audio_stream(table)
                         audio_stream_started = True
                     else:
                         result = controller.update_audio_stream(table)
-                    print(
-                        f"bass={active[0]:.2f} mid={active[1]:.2f} high={active[2]:.2f} via {result.device}",
-                        flush=True,
-                    )
+                    now = time.monotonic()
+                    if now - last_status >= 1.0:
+                        print(
+                            f"bass={active[0]:.2f} mid={active[1]:.2f} high={active[2]:.2f} via {result.device}",
+                            flush=True,
+                        )
+                        last_status = now
                 else:
-                    active = type1_state if args.style == "type1" else bar_state
+                    active = type1_state if args.style.startswith("type") else bar_state
                     result = controller.set_custom_rgb(table, apply_color=apply_color)
                     print(
                         f"bass={active[0]:.2f} mid={active[1]:.2f} high={active[2]:.2f} via {result.device}",
                         flush=True,
                     )
+                frame += 1
                 time.sleep(frame_delay)
                 continue
 
@@ -673,16 +684,24 @@ def _music_audio_frame(values: list[float]) -> bytes:
     return bytes(frame)
 
 
-def _music_type1_frame(values: list[float], peaks: list[float]) -> bytes:
+def _scale_color(color: Rgb, scale: float) -> Rgb:
+    scale = max(0.0, min(1.0, scale))
+    return Rgb(round(color.red * scale), round(color.green * scale), round(color.blue * scale))
+
+
+def _music_driver_style_frame(style: str, values: list[float], peaks: list[float], frame_index: int) -> tuple[bytes, Rgb]:
     from .layout import layout_boxes
 
     base_colors = (Rgb(0, 160, 255), Rgb(0, 255, 140), Rgb(255, 110, 0))
+    palette = (Rgb(255, 0, 80), Rgb(255, 150, 0), Rgb(0, 230, 120), Rgb(0, 150, 255), Rgb(170, 80, 255))
     peak_color = Rgb(255, 255, 255)
     frame = bytearray(AUDIOMODE_CUSTOM_RGB_BYTES)
     boxes = layout_boxes()
     max_x = max(box.x + box.width for box in boxes)
     max_y = max(box.y for box in boxes) or 1
     band_width = max_x / 3.0
+    level = max(values)
+    phase = frame_index * 0.18
 
     for slot, box in enumerate(boxes):
         center = box.x + box.width / 2
@@ -690,29 +709,39 @@ def _music_type1_frame(values: list[float], peaks: list[float]) -> bytes:
         height = round(max(0.0, min(1.0, values[band])) * (max_y + 1))
         peak_height = round(max(0.0, min(1.0, peaks[band])) * (max_y + 1))
         row_from_bottom = max_y - box.y
-        if row_from_bottom < height:
+
+        if style == "type1":
+            if row_from_bottom < height:
+                distance = height - row_from_bottom
+                color = _scale_color(base_colors[band], max(0.25, 1.0 - distance * 0.14))
+            elif row_from_bottom == peak_height:
+                color = peak_color
+            else:
+                color = Rgb(0, 0, 0)
+        elif style == "type2":
+            wave = (center / max_x + phase) % 1.0
+            color = palette[int(wave * len(palette)) % len(palette)]
+            color = _scale_color(color, 0.08 + level * 0.92)
+        elif style == "type3":
+            sweep = ((center / max_x) * 2.0 - phase) % 2.0
+            intensity = max(0.0, 1.0 - abs(sweep - 1.0) * 1.8) * (0.25 + level * 0.75)
+            color = _scale_color(base_colors[band], intensity)
+        elif style == "type4":
+            beat = max(0.0, min(1.0, peaks[0] * 0.65 + peaks[1] * 0.25 + peaks[2] * 0.10))
+            distance = abs((box.x + box.width / 2) - max_x / 2) / (max_x / 2)
+            intensity = max(0.0, beat - distance * 0.45)
+            color = _scale_color(palette[(frame_index // 8) % len(palette)], intensity)
+        elif row_from_bottom < height:
             distance = height - row_from_bottom
-            blend = max(0.2, 1.0 - distance * 0.18)
-            color = base_colors[band]
-            color = Rgb(
-                round(color.red * blend),
-                round(color.green * blend),
-                round(color.blue * blend),
-            )
-        elif row_from_bottom == peak_height:
-            color = peak_color
+            color = _scale_color(base_colors[band], max(0.2, 1.0 - distance * 0.18))
         else:
             color = Rgb(0, 0, 0)
+
         offset = slot * 3
         if offset + 3 <= len(frame):
             frame[offset : offset + 3] = bytes((color.red, color.green, color.blue))
 
     return bytes(frame), peak_color
-
-
-def _music_type1_frame_software(values: list[float], peaks: list[float]) -> tuple[bytes, Rgb]:
-    table, _ = _music_type1_frame(values, peaks)
-    return table, Rgb(255, 255, 255)
 
 
 def main(argv: list[str] | None = None) -> int:
