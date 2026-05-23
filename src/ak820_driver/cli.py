@@ -888,7 +888,10 @@ def _music_driver_style_frame(
             ray = max(0.0, 1.0 - (distance - radius) / 0.09) if distance <= radius else 0.0
             ray *= 0.18 + sector_level * 0.82
             ripple = max(0.0, 1.0 - abs((distance * 3.0 - phase * 1.8) % 1.0 - 0.5) * 2.0) * sector_level * 0.20
-            intensity = max(core, ray, ripple)
+            right_tail = max(0.0, x_progress - center_x - 0.03) * (0.30 + level * 0.70)
+            if x_progress > 0.60:
+                right_tail = max(right_tail, (x_progress - 0.60) * (0.45 + level * 0.55))
+            intensity = max(core, ray, ripple, right_tail)
             color = _scale_color(_type2_spectrum_color(angle, distance, frame_index), intensity)
         elif style == "type3":
             sweep = ((center / max_x) * 2.0 - phase) % 2.0
