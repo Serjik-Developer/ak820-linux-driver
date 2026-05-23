@@ -217,7 +217,13 @@ def build_parser() -> argparse.ArgumentParser:
     music_parser.add_argument("--duration", type=float, default=0.0, help="seconds to run; 0 means forever")
     music_parser.add_argument("--gain", type=float, default=3.0, help="audio gain before mapping to brightness")
     music_parser.add_argument("--mode", type=int, default=6, help="EVision hardware mode to update; 6 is static")
-    music_parser.add_argument("--color", type=_color, help="fixed foreground color; default cycles hue with loudness")
+    music_parser.add_argument("--color", type=_color, help="fixed color when --color-mode fixed")
+    music_parser.add_argument(
+        "--color-mode",
+        choices=["random", "fixed"],
+        default="random",
+        help="random keeps the current per-key random hues; fixed uses --color",
+    )
     music_parser.add_argument(
         "--style",
         choices=["smooth", "bars", "type1", "type1text", "type2", "type3", "type4"],
@@ -558,7 +564,7 @@ def _music_reactive(args: argparse.Namespace) -> int:
     frame = 0
 
     print(
-        f"music-reactive source={source or 'default'} fps={fps:g} gain={args.gain:g} engine={args.engine}; Ctrl+C to stop",
+        f"music-reactive source={source or 'default'} fps={fps:g} gain={args.gain:g} engine={args.engine} colors={args.color_mode} lyrics={'on' if lyrics_enabled else 'off'}; Ctrl+C to stop",
         flush=True,
     )
     with PulseAudioLevelSource(source=source, chunk_ms=audio_chunk_ms) as audio:
@@ -597,10 +603,26 @@ def _music_reactive(args: argparse.Namespace) -> int:
                         type1_radius = max(type1_state)
                     frame_style = "type1" if args.style == "type1text" else args.style
                     if use_hardware_stream:
-                        table, apply_color = _music_driver_style_frame(frame_style, type1_state, type1_peak, frame, type1_radius)
+                        table, apply_color = _music_driver_style_frame(
+                            frame_style,
+                            type1_state,
+                            type1_peak,
+                            frame,
+                            type1_radius,
+                            color_mode=args.color_mode,
+                            fixed_color=args.color,
+                        )
                         apply_color = Rgb(255, 255, 255)
                     else:
-                        table, apply_color = _music_driver_style_frame(frame_style, type1_state, type1_peak, frame, type1_radius)
+                        table, apply_color = _music_driver_style_frame(
+                            frame_style,
+                            type1_state,
+                            type1_peak,
+                            frame,
+                            type1_radius,
+                            color_mode=args.color_mode,
+                            fixed_color=args.color,
+                        )
                     if lyrics is not None:
                         active_word, lyrics_error = lyrics.update()
                         if active_word:
@@ -790,6 +812,12 @@ def _type2_random_color(index: int, depth: float, frame_index: int) -> Rgb:
     return Rgb(round(red * 255), round(green * 255), round(blue * 255))
 
 
+def _type_random_color(index: int, depth: float, frame_index: int, mode: str, fixed_color: Rgb | None) -> Rgb:
+    if mode == "fixed":
+        return fixed_color or Rgb(255, 255, 255)
+    return _type2_random_color(index, depth, frame_index)
+
+
 def _type2_sector_value(angle: float, values: list[float], peaks: list[float]) -> float:
     sector = int(((angle + 22.5) % 360.0) // 45.0)
     bass, mid, high = values
@@ -861,6 +889,8 @@ def _music_driver_style_frame(
     peaks: list[float],
     frame_index: int,
     type1_radius: float | None = None,
+    color_mode: str = "random",
+    fixed_color: Rgb | None = None,
 ) -> tuple[bytes, Rgb]:
     from .layout import layout_boxes
 
@@ -901,6 +931,8 @@ def _music_driver_style_frame(
             target = type1_radius
             axis_width = 0.22 + target * 0.38
             color_seed = _type1_random_color(box.index, progress, frame_index)
+            if color_mode == "fixed":
+                color_seed = fixed_color or Rgb(255, 255, 255)
             lower_base_score = ((x_progress / 0.70) ** 2 + (y_progress / 0.74) ** 2) ** 0.5
             upper_left_score = ((x_progress / 0.50) ** 2 + ((1.0 - y_progress) / 0.42) ** 2) ** 0.5
             base_score = min(lower_base_score, upper_left_score)
@@ -944,7 +976,7 @@ def _music_driver_style_frame(
             ripple = max(0.0, 1.0 - abs(distance - (0.16 + sector_level * 0.08)) / 0.07) * sector_level * 0.10
             directional = max(0.0, 1.0 - abs(math.sin(math.radians(angle))) * 0.55) * sector_level * 0.18
             intensity = max(core, ring, ripple, directional)
-            color = _scale_color(_type2_random_color(box.index, distance, frame_index), intensity)
+            color = _scale_color(_type_random_color(box.index, distance, frame_index, color_mode, fixed_color), intensity)
         elif style == "type3":
             sweep = ((center / max_x) * 2.0 - phase) % 2.0
             intensity = max(0.0, 1.0 - abs(sweep - 1.0) * 1.8) * (0.25 + level * 0.75)

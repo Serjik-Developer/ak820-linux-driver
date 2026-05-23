@@ -4,9 +4,12 @@ import curses
 import time
 
 from .animations import ANIMATION_NAMES, HARDWARE_ANIMATIONS, animation_frame
+from .audio import AudioCaptureError, PulseAudioLevelSource, default_monitor_source
 from .controller import AK820Controller
+from .cli import _music_driver_style_frame, _music_status_line, _overlay_text_word
 from .keymap import INDEX_TO_KEY, key_index
 from .layout import CHAR_TO_KEY, layout_boxes
+from .lyrics import SpotifyLyricsTracker
 from .protocol import CUSTOM_RGB_SLOTS, Rgb, set_rgb_slot
 
 
@@ -60,6 +63,10 @@ class KeyboardStudio:
                 self.colors[index] = base_color
         self.selected = self.boxes[0].index
         self.brush = Rgb(255, 0, 0)
+        self.music_style = "type1"
+        self.music_lyrics_overlay = False
+        self.music_color_mode = "random"
+        self.music_fixed_color = self.brush
         self.status = "Ready"
         self.palette_hits: list[tuple[int, int, int, str, Rgb]] = []
 
@@ -98,7 +105,7 @@ class KeyboardStudio:
         start_x = max(0, (width - layout_width) // 2)
         title = "AK820 RGB Studio"
         stdscr.addstr(0, max(0, (width - len(title)) // 2), title, curses.A_BOLD)
-        brush_text = f"Brush {_to_hex(self.brush)} | Enter paint | mouse/type select | A animate | S sync | W white | O off | H hex | Q quit"
+        brush_text = f"Brush {_to_hex(self.brush)} | Enter paint | mouse/type select | A animate | M music | S sync | W white | O off | H hex | Q quit"
         stdscr.addstr(1, max(0, (width - len(brush_text)) // 2), brush_text[: width - 1])
 
         for box in self.boxes:
@@ -159,7 +166,7 @@ class KeyboardStudio:
         return curses.A_DIM
 
     def _handle_key(self, stdscr: curses.window, key: int) -> bool:
-        if key in (ord("Q"), 27):
+        if key in (ord("Q"), ord("q"), 27):
             return False
         if key == curses.KEY_MOUSE:
             self._handle_mouse(stdscr)
@@ -176,16 +183,18 @@ class KeyboardStudio:
             self._move(1)
         elif key in (10, 13, ord(" ")):
             self._paint_selected()
-        elif key == ord("S"):
+        elif key in (ord("S"), ord("s")):
             self._sync()
-        elif key == ord("W"):
+        elif key in (ord("W"), ord("w")):
             self._fill(Rgb(255, 255, 255))
-        elif key == ord("O"):
+        elif key in (ord("O"), ord("o")):
             self._fill(Rgb(0, 0, 0))
-        elif key == ord("H"):
+        elif key in (ord("H"), ord("h")):
             self._set_hex_brush(stdscr)
-        elif key == ord("A"):
+        elif key in (ord("A"), ord("a")):
             self._run_animation(stdscr)
+        elif key in (ord("M"), ord("m")):
+            self._run_music_menu(stdscr)
         elif curses.KEY_F1 <= key <= curses.KEY_F12:
             self._select_name(f"f{key - curses.KEY_F0}")
         elif 0 <= key <= 255:
@@ -314,6 +323,194 @@ class KeyboardStudio:
             self.status = f"Animation failed: {exc}"
         finally:
             stdscr.timeout(100)
+
+    def _run_music_menu(self, stdscr: curses.window) -> None:
+        choice = self._choose_music_mode(stdscr)
+        if choice is None:
+            self.status = "Music cancelled"
+            return
+        if choice == "run":
+            self._run_music_live(stdscr)
+
+    def _choose_music_mode(self, stdscr: curses.window) -> str | None:
+        items = ["type1", "type2", "lyrics", "color", "fixed color", "run", "cancel"]
+        selected = 0
+        stdscr.timeout(-1)
+        while True:
+            self._draw(stdscr)
+            height, width = stdscr.getmaxyx()
+            box_width = 42
+            box_height = len(items) + 9
+            start_y = max(2, (height - box_height) // 2)
+            start_x = max(0, (width - box_width) // 2)
+            self._draw_menu_box(stdscr, start_y, start_x, box_height, box_width, "Music")
+            lines = [
+                f"style: {self.music_style}",
+                f"lyrics: {'on' if self.music_lyrics_overlay else 'off'}",
+                f"colors: {self.music_color_mode}",
+                f"fixed: {_to_hex(self.music_fixed_color)}",
+            ]
+            for row, line in enumerate(lines, start=1):
+                stdscr.addstr(start_y + row, start_x + 2, line[: box_width - 4], curses.A_DIM)
+            for index, name in enumerate(items):
+                prefix = ">" if index == selected else " "
+                if name == "type1":
+                    label = "type1"
+                elif name == "type2":
+                    label = "type2"
+                elif name == "lyrics":
+                    label = f"lyrics: {'on' if self.music_lyrics_overlay else 'off'}"
+                elif name == "color":
+                    label = f"colors: {self.music_color_mode}"
+                elif name == "fixed color":
+                    label = f"fixed: {_to_hex(self.music_fixed_color)}"
+                else:
+                    label = name
+                attr = curses.A_REVERSE | curses.A_BOLD if index == selected else curses.A_NORMAL
+                stdscr.addstr(start_y + 6 + index, start_x + 2, f"{prefix} {label}".ljust(box_width - 4), attr)
+            hint = "Enter select | arrows move | Esc cancel"
+            stdscr.addstr(start_y + box_height - 1, start_x + 2, hint[: box_width - 4], curses.A_DIM)
+            stdscr.refresh()
+
+            key = stdscr.getch()
+            if key in (27, ord("q"), ord("Q")):
+                stdscr.timeout(100)
+                return None
+            if key in (curses.KEY_UP, ord("k"), ord("K")):
+                selected = (selected - 1) % len(items)
+            elif key in (curses.KEY_DOWN, ord("j"), ord("J"), 9):
+                selected = (selected + 1) % len(items)
+            elif key in (10, 13, ord(" ")):
+                choice = items[selected]
+                if choice == "type1":
+                    self.music_style = "type1"
+                    self.status = "Music style type1"
+                elif choice == "type2":
+                    self.music_style = "type2"
+                    self.status = "Music style type2"
+                elif choice == "lyrics":
+                    self.music_lyrics_overlay = not self.music_lyrics_overlay
+                    self.status = f"Lyrics {'on' if self.music_lyrics_overlay else 'off'}"
+                elif choice == "color":
+                    self.music_color_mode = "fixed" if self.music_color_mode == "random" else "random"
+                    self.status = f"Colors {self.music_color_mode}"
+                elif choice == "fixed color":
+                    if self._set_music_fixed_color(stdscr):
+                        self.music_color_mode = "fixed"
+                elif choice == "run":
+                    stdscr.timeout(100)
+                    return "run"
+
+    def _set_music_fixed_color(self, stdscr: curses.window) -> bool:
+        value = _prompt(stdscr, "Music fixed color #rrggbb: ")
+        text = value.strip().lstrip("#")
+        if len(text) != 6:
+            self.status = "Bad color"
+            return False
+        try:
+            self.music_fixed_color = Rgb(int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16))
+            self.status = f"Music fixed {_to_hex(self.music_fixed_color)}"
+            return True
+        except ValueError as exc:
+            self.status = str(exc)
+            return False
+
+    def _run_music_live(self, stdscr: curses.window) -> None:
+        style = self.music_style
+        lyrics = SpotifyLyricsTracker() if self.music_lyrics_overlay else None
+        source = default_monitor_source()
+        fps = 90.0
+        audio_chunk_ms = max(5, round(1000 / fps))
+        type1_state = [0.0, 0.0, 0.0]
+        type1_peak = [0.0, 0.0, 0.0]
+        type1_radius = 0.0
+        audio_stream_started = False
+        frame = 0
+        last_status = 0.0
+        active_word: str | None = None
+        lyrics_error: str | None = None
+        stdscr.nodelay(True)
+        stdscr.timeout(0)
+        self.status = f"Music {style}; press any key to stop"
+        try:
+            with PulseAudioLevelSource(source=source, chunk_ms=audio_chunk_ms) as audio:
+                for bands in audio.bands():
+                    values = [bands.bass * 3.0, bands.mid * 3.0, bands.high * 3.0]
+                    if style == "type1":
+                        type1_like = True
+                    else:
+                        type1_like = False
+                    silent_type1 = type1_like and max(values) < 0.015
+                    for index, value in enumerate(values):
+                        scale = 0.38 if type1_like else 1.0
+                        value = max(0.0, min(1.0, value * scale))
+                        if silent_type1:
+                            type1_state[index] = 0.0
+                        elif value >= type1_state[index]:
+                            type1_state[index] = value
+                        else:
+                            release = 0.42 if type1_like else 0.78
+                            type1_state[index] = type1_state[index] * release + value * (1.0 - release)
+                        peak_decay = 0.70 if type1_like else 0.93
+                        type1_peak[index] = 0.0 if silent_type1 else max(type1_state[index], type1_peak[index] * peak_decay)
+                    if type1_like:
+                        target_radius = self._music_target_radius(type1_state)
+                        if silent_type1:
+                            type1_radius = 0.0
+                        elif target_radius > type1_radius:
+                            type1_radius = min(target_radius, type1_radius + 0.056)
+                        else:
+                            type1_radius = max(target_radius, type1_radius - 0.016)
+                    else:
+                        type1_radius = max(type1_state)
+
+                    table, apply_color = _music_driver_style_frame(
+                        style,
+                        type1_state,
+                        type1_peak,
+                        frame,
+                        type1_radius,
+                        color_mode=self.music_color_mode,
+                        fixed_color=self.music_fixed_color,
+                    )
+                    if lyrics is not None:
+                        active_word, lyrics_error = lyrics.update()
+                        if active_word:
+                            table = _overlay_text_word(table, active_word)
+
+                    if not audio_stream_started:
+                        result = self.controller.set_audio_stream(table)
+                        audio_stream_started = True
+                    else:
+                        result = self.controller.update_audio_stream(table)
+
+                    now = time.monotonic()
+                    if now - last_status >= 1.0:
+                        self.status = _music_status_line(type1_state, result.device, active_word, lyrics_error)
+                        self.status += f" | {style} lyrics={'on' if self.music_lyrics_overlay else 'off'} colors={self.music_color_mode}"
+                        self._draw(stdscr)
+                        last_status = now
+                    else:
+                        self._draw(stdscr)
+                    frame += 1
+                    if stdscr.getch() != -1:
+                        self.table = bytearray(table)
+                        self.status = f"Stopped {style}"
+                        return
+        except (AudioCaptureError, Exception) as exc:
+            self.status = f"Music failed: {exc}"
+        finally:
+            stdscr.nodelay(False)
+            stdscr.timeout(100)
+
+    def _music_target_radius(self, values: list[float]) -> float:
+        weighted = values[0] * 0.52 + values[1] * 0.28 + values[2] * 0.20
+        punch = max(values)
+        level = max(weighted, punch * 0.82) + max(0.0, punch - 0.45) * 0.18
+        if level < 0.035:
+            return 0.0
+        normalized = max(0.0, min(1.0, (level - 0.035) / 0.965))
+        return min(1.0, 0.36 + normalized ** 1.25 * 0.64)
 
     def _choose_animation(self, stdscr: curses.window) -> str | None:
         selected = 0
