@@ -573,9 +573,9 @@ def _music_reactive(args: argparse.Namespace) -> int:
                     if args.style == "type1":
                         target_radius = _type1_target_radius(type1_state)
                         if target_radius > type1_radius:
-                            type1_radius = min(target_radius, type1_radius + 0.026)
+                            type1_radius = min(target_radius, type1_radius + 0.038)
                         else:
-                            type1_radius = max(target_radius, type1_radius - 0.012)
+                            type1_radius = max(target_radius, type1_radius - 0.016)
                     else:
                         type1_radius = max(type1_state)
                     if use_hardware_stream:
@@ -716,7 +716,7 @@ def _type1_target_radius(values: list[float]) -> float:
     if level < 0.035:
         return 0.0
     normalized = max(0.0, min(1.0, (level - 0.035) / 0.965))
-    return min(0.98, 0.32 + normalized ** 1.75 * 0.66)
+    return min(1.0, 0.34 + normalized ** 1.55 * 0.66)
 
 
 def _type1_key_position(index: int) -> tuple[float, float]:
@@ -775,9 +775,9 @@ def _music_driver_style_frame(
             target = type1_radius
             axis_width = 0.22 + target * 0.38
             color_seed = _type1_random_color(box.index, progress, frame_index)
-            base_score = ((x_progress / 0.62) ** 2 + (y_progress / 0.66) ** 2) ** 0.5
-            if base_score <= 1.0 and progress <= max(target, 0.50):
-                base_intensity = (0.28 + (1.0 - base_score) * 0.72) * min(1.0, level * 1.85)
+            base_score = ((x_progress / 0.70) ** 2 + (y_progress / 0.74) ** 2) ** 0.5
+            if base_score <= 1.0 and progress <= max(target, 0.56):
+                base_intensity = (0.30 + (1.0 - base_score) * 0.70) * min(1.0, level * 1.9)
                 color = _scale_color(color_seed, base_intensity)
             else:
                 color = Rgb(0, 0, 0)
