@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import argparse
+import colorsys
 import sys
 from pathlib import Path
 
 from .animations import ANIMATION_NAMES, HARDWARE_ANIMATIONS, SOFTWARE_ANIMATION_NAMES, animation_frame
+from .audio import AudioCaptureError, PulseAudioLevelSource, default_monitor_source
 from .controller import AK820Controller
 from .hidraw import HidrawError, list_hidraw_devices, packet_to_hex, read_report_descriptor
 from .input_events import find_keyboards, input_devices, read_key_events_multi
@@ -205,6 +207,15 @@ def build_parser() -> argparse.ArgumentParser:
         default="auto",
         help="hardware uses built-in keyboard effects and does not stream frames",
     )
+
+    music_parser = subparsers.add_parser("music-reactive", help="drive hardware lighting from PipeWire/PulseAudio output level")
+    music_parser.add_argument("--source", help="PulseAudio/PipeWire source, defaults to the current sink monitor")
+    music_parser.add_argument("--fps", type=float, default=12.0, help="lighting updates per second")
+    music_parser.add_argument("--duration", type=float, default=0.0, help="seconds to run; 0 means forever")
+    music_parser.add_argument("--gain", type=float, default=8.0, help="audio gain before mapping to brightness")
+    music_parser.add_argument("--mode", type=int, default=6, help="EVision hardware mode to update; 6 is static")
+    music_parser.add_argument("--color", type=_color, help="fixed foreground color; default cycles hue with loudness")
+    music_parser.add_argument("--dry-run", action="store_true", help="read audio and print levels without sending")
 
     return parser
 
@@ -502,6 +513,49 @@ def _animate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _music_reactive(args: argparse.Namespace) -> int:
+    import time
+
+    fps = max(1.0, args.fps)
+    frame_delay = 1.0 / fps
+    source = args.source or default_monitor_source()
+    controller = AK820Controller(args.hidraw, transport=args.transport)
+    previous: tuple[int, Rgb] | None = None
+    started = time.monotonic()
+    smoothed = 0.0
+
+    print(
+        f"music-reactive source={source or 'default'} fps={fps:g} gain={args.gain:g}; Ctrl+C to stop",
+        flush=True,
+    )
+    with PulseAudioLevelSource(source=source, chunk_ms=max(20, round(1000 / fps))) as audio:
+        for raw_level in audio.levels():
+            if args.duration > 0 and time.monotonic() - started >= args.duration:
+                return 0
+
+            smoothed = smoothed * 0.65 + raw_level * 0.35
+            level = max(0.0, min(1.0, smoothed * args.gain))
+            brightness = max(0, min(5, round(level * 5)))
+            color = args.color or _level_color(level)
+
+            if args.dry_run:
+                print(f"level={level:.3f} brightness={brightness} color=#{color.red:02x}{color.green:02x}{color.blue:02x}")
+            elif previous != (brightness, color):
+                result = controller.set_evision_light(args.mode, color, brightness=brightness, speed=2)
+                print(f"level={level:.2f} brightness={brightness} via {result.device}", flush=True)
+                previous = (brightness, color)
+
+            time.sleep(frame_delay)
+
+    return 0
+
+
+def _level_color(level: float) -> Rgb:
+    hue = 0.66 - max(0.0, min(1.0, level)) * 0.66
+    red, green, blue = colorsys.hsv_to_rgb(hue, 1.0, max(0.08, min(1.0, level)))
+    return Rgb(round(red * 255), round(green * 255), round(blue * 255))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -546,6 +600,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "animate":
             return _animate(args)
+        if args.command == "music-reactive":
+            return _music_reactive(args)
     except KeyboardInterrupt:
         print("", file=sys.stderr)
         return 130
@@ -554,6 +610,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     except HidrawError as exc:
         print(f"error: {exc}", file=sys.stderr)
+        return 2
+    except AudioCaptureError as exc:
+        print(f"audio error: {exc}", file=sys.stderr)
         return 2
     return 1
 
