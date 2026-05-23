@@ -560,14 +560,14 @@ def _music_reactive(args: argparse.Namespace) -> int:
                 values = [bands.bass * args.gain, bands.mid * args.gain, bands.high * args.gain]
                 if args.style in {"type1", "type2", "type3", "type4"}:
                     for index, value in enumerate(values):
-                        scale = 0.55 if args.style == "type1" else 1.0
+                        scale = 0.30 if args.style == "type1" else 1.0
                         value = max(0.0, min(1.0, value * scale))
                         if value >= type1_state[index]:
                             type1_state[index] = value
                         else:
-                            release = 0.62 if args.style == "type1" else 0.78
+                            release = 0.42 if args.style == "type1" else 0.78
                             type1_state[index] = type1_state[index] * release + value * (1.0 - release)
-                        peak_decay = 0.82 if args.style == "type1" else 0.93
+                        peak_decay = 0.70 if args.style == "type1" else 0.93
                         type1_peak[index] = max(type1_state[index], type1_peak[index] * peak_decay)
                     if use_hardware_stream:
                         table, apply_color = _music_driver_style_frame(args.style, type1_state, type1_peak, frame)
@@ -717,12 +717,18 @@ def _music_driver_style_frame(style: str, values: list[float], peaks: list[float
 
         if style == "type1":
             diagonal = (center + (max_y - box.y) * row_scale) / max_diagonal
-            target = min(1.08, max(0.02, level ** 0.95 * 1.04))
-            edge_width = 0.10 + level * 0.03
+            if level < 0.06:
+                color = Rgb(0, 0, 0)
+                offset = slot * 3
+                if offset + 3 <= len(frame):
+                    frame[offset : offset + 3] = bytes((color.red, color.green, color.blue))
+                continue
+            target = min(1.08, max(0.02, ((level - 0.06) / 0.94) ** 1.35 * 1.08))
+            edge_width = 0.075 + level * 0.02
             if diagonal <= target:
-                fill = 0.18 + 0.82 * min(1.0, diagonal / max(target, 0.01))
+                fill = 0.10 + 0.90 * min(1.0, diagonal / max(target, 0.01))
                 edge = max(0.0, 1.0 - (target - diagonal) / edge_width)
-                intensity = max(fill * min(1.0, level * 1.15), edge * min(1.0, level * 1.35))
+                intensity = max(fill * min(1.0, level * 1.35), edge * min(1.0, level * 1.65))
                 color = Rgb(255, 80, 0) if diagonal < 0.45 else Rgb(255, 165, 0)
                 color = _scale_color(color, intensity)
                 if edge > 0.55:
