@@ -806,6 +806,13 @@ def _type2_right_zone(values: list[float], peaks: list[float]) -> float:
     return max(0.0, min(1.0, zone))
 
 
+def _type2_far_right_zone(values: list[float], peaks: list[float]) -> float:
+    bass, mid, high = values
+    peak = max(peaks)
+    zone = high * 1.10 + mid * 0.40 + bass * 0.08 + peak * 0.45
+    return max(0.0, min(1.0, zone))
+
+
 def _music_driver_style_frame(
     style: str,
     values: list[float],
@@ -904,7 +911,11 @@ def _music_driver_style_frame(
                 right_tail = max(right_tail, right_zone * (x_progress - 0.56) * 1.65)
             if x_progress > 0.70:
                 ray = max(ray, right_zone * (x_progress - 0.70) * 2.10)
-            intensity = max(core, ray, ripple, right_tail, right_zone * max(0.0, x_progress - 0.68) * 0.85)
+            far_right_zone = _type2_far_right_zone(values, peaks)
+            if x_progress > 0.82:
+                right_tail = max(right_tail, far_right_zone * (x_progress - 0.82) * 3.40)
+                ray = max(ray, far_right_zone * (x_progress - 0.82) * 2.75)
+            intensity = max(core, ray, ripple, right_tail, right_zone * max(0.0, x_progress - 0.68) * 0.85, far_right_zone * max(0.0, x_progress - 0.82) * 1.10)
             color = _scale_color(_type2_spectrum_color(angle, distance, frame_index), intensity)
         elif style == "type3":
             sweep = ((center / max_x) * 2.0 - phase) % 2.0
