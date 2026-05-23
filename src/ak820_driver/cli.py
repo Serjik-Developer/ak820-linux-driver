@@ -794,8 +794,13 @@ def _type2_sector_value(angle: float, values: list[float], peaks: list[float]) -
 
 
 def _type2_spectrum_color(angle: float, distance: float) -> Rgb:
-    hue = ((angle % 360.0) / 360.0 + distance * 0.12) % 1.0
-    red, green, blue = colorsys.hsv_to_rgb(hue, 0.95, 1.0)
+    sector = int(((angle + 22.5) % 360.0) // 45.0)
+    depth = min(6, max(0, int(distance * 7.0)))
+    seed = (sector * 0x45D9F3B) ^ (depth * 0x119DE1F3) ^ int(angle * 17.0)
+    hue = (((seed >> 8) & 0xFFFF) / 0x10000 + distance * 0.08) % 1.0
+    saturation = 0.84 + (((seed >> 24) & 0x7F) / 0x7F) * 0.14
+    value = 0.90 + (((seed >> 16) & 0x7F) / 0x7F) * 0.10
+    red, green, blue = colorsys.hsv_to_rgb(hue, min(1.0, saturation), min(1.0, value))
     return Rgb(round(red * 255), round(green * 255), round(blue * 255))
 
 
