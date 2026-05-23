@@ -712,7 +712,7 @@ def _type1_target_radius(values: list[float]) -> float:
     if level < 0.06:
         return 0.0
     normalized = max(0.0, min(1.0, (level - 0.06) / 0.94))
-    return min(1.08, 0.28 + normalized ** 1.45 * 0.80)
+    return min(1.12, 0.36 + normalized ** 1.55 * 0.76)
 
 
 def _music_driver_style_frame(
@@ -734,8 +734,7 @@ def _music_driver_style_frame(
     band_width = max_x / 3.0
     level = max(values)
     phase = frame_index * 0.18
-    row_scale = 15.0
-    max_diagonal = max((box.x + box.width / 2) + (max_y - box.y) * row_scale for box in boxes) or 1.0
+    max_center_x = max(box.x + box.width / 2 for box in boxes) or 1.0
 
     for slot, box in enumerate(boxes):
         center = box.x + box.width / 2
@@ -745,7 +744,11 @@ def _music_driver_style_frame(
         row_from_bottom = max_y - box.y
 
         if style == "type1":
-            diagonal = (center + (max_y - box.y) * row_scale) / max_diagonal
+            x_progress = center / max_center_x
+            y_progress = (max_y - box.y) / max_y
+            diagonal = (x_progress + y_progress) / 2.0
+            off_axis = abs(x_progress - y_progress)
+            progress = diagonal + off_axis * 0.42
             if type1_radius is None:
                 type1_radius = _type1_target_radius(values)
             if type1_radius <= 0.0:
@@ -756,9 +759,9 @@ def _music_driver_style_frame(
                 continue
             target = type1_radius
             edge_width = 0.105 + level * 0.035
-            if diagonal <= target:
-                fill = 0.10 + 0.90 * min(1.0, diagonal / max(target, 0.01))
-                edge = max(0.0, 1.0 - (target - diagonal) / edge_width)
+            if progress <= target:
+                fill = 0.10 + 0.90 * min(1.0, progress / max(target, 0.01))
+                edge = max(0.0, 1.0 - (target - progress) / edge_width)
                 intensity = max(fill * min(1.0, level * 1.35), edge * min(1.0, level * 1.65))
                 color = Rgb(255, 80, 0) if diagonal < 0.45 else Rgb(255, 165, 0)
                 color = _scale_color(color, intensity)
