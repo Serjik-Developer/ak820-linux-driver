@@ -560,7 +560,7 @@ def _music_reactive(args: argparse.Namespace) -> int:
                             type1_state[index] = type1_state[index] * 0.78 + value * 0.22
                         type1_peak[index] = max(type1_state[index], type1_peak[index] * 0.93)
                     if use_hardware_stream:
-                        table = _music_type1_frame(type1_state, type1_peak)
+                        table, apply_color = _music_type1_frame(type1_state, type1_peak)
                         apply_color = Rgb(255, 255, 255)
                     else:
                         table, apply_color = _music_type1_frame_software(type1_state, type1_peak)
@@ -577,19 +577,21 @@ def _music_reactive(args: argparse.Namespace) -> int:
                     active = type1_state if args.style == "type1" else bar_state
                     print(f"bass={active[0]:.3f} mid={active[1]:.3f} high={active[2]:.3f}")
                 elif use_hardware_stream:
+                    active = type1_state if args.style == "type1" else bar_state
                     if not audio_stream_started:
                         result = controller.set_audio_stream(table)
                         audio_stream_started = True
                     else:
                         result = controller.update_audio_stream(table)
                     print(
-                        f"bass={bar_state[0]:.2f} mid={bar_state[1]:.2f} high={bar_state[2]:.2f} via {result.device}",
+                        f"bass={active[0]:.2f} mid={active[1]:.2f} high={active[2]:.2f} via {result.device}",
                         flush=True,
                     )
                 else:
+                    active = type1_state if args.style == "type1" else bar_state
                     result = controller.set_custom_rgb(table, apply_color=apply_color)
                     print(
-                        f"bass={bar_state[0]:.2f} mid={bar_state[1]:.2f} high={bar_state[2]:.2f} via {result.device}",
+                        f"bass={active[0]:.2f} mid={active[1]:.2f} high={active[2]:.2f} via {result.device}",
                         flush=True,
                     )
                 time.sleep(frame_delay)
