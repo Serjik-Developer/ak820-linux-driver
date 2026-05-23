@@ -936,7 +936,7 @@ def _music_driver_style_frame(
         else:
             color = Rgb(0, 0, 0)
 
-        if style == "type1":
+        if style in {"type1", "type2"}:
             _set_audio_index(frame, box.index, color)
         else:
             offset = slot * 3
