@@ -220,10 +220,13 @@ def run_shortcut_help(
 def shortcut_state(shortcuts: list[Shortcut], pressed_names: Iterable[str], active_app: str | None) -> ShortcutState:
     pressed_name_set = frozenset(pressed_names)
     pressed_keys = frozenset(normalize_key(name) for name in pressed_name_set if normalize_key(name))
-    if not (pressed_keys & TRIGGER_KEYS):
-        return ShortcutState(pressed_name_set, pressed_keys, frozenset(), tuple(), active_app)
-
     visible = visible_shortcuts(shortcuts, active_app)
+    if not (pressed_keys & TRIGGER_KEYS):
+        matched = [shortcut for shortcut in visible if shortcut.keys == pressed_keys]
+        if not matched:
+            return ShortcutState(pressed_name_set, pressed_keys, frozenset(), tuple(), active_app)
+        return ShortcutState(pressed_name_set, pressed_keys, frozenset(), tuple(matched[:8]), active_app)
+
     candidates: set[str] = set()
     matched: list[Shortcut] = []
     for shortcut in visible:
@@ -371,6 +374,86 @@ def builtin_shortcuts() -> list[Shortcut]:
         shortcut = shortcut_from_combo(combo, title=title, context=context, source="built-in")
         if shortcut:
             shortcuts.append(shortcut)
+    shortcuts.extend(firefox_shortcuts())
+    return shortcuts
+
+
+def firefox_shortcuts() -> list[Shortcut]:
+    # Keep Firefox-only bindings here; the generic browser/common bindings are
+    # already loaded separately and are still visible for the Firefox profile.
+    specs = [
+        ("f5", "Reload", "firefox"),
+        ("ctrl+f5", "Reload and bypass cache", "firefox"),
+        ("f3", "Find again", "firefox"),
+        ("shift+f3", "Find previous", "firefox"),
+        ("esc", "Stop loading or close find bar", "firefox"),
+        ("f6", "Focus address bar", "firefox"),
+        ("f7", "Caret browsing", "firefox"),
+        ("f10", "Activate menu bar", "firefox"),
+        ("shift+f10", "Context menu", "firefox"),
+        ("f11", "Full screen", "firefox"),
+        ("f12", "Toggle developer tools", "firefox"),
+        ("ctrl+plus", "Zoom in", "firefox"),
+        ("ctrl+minus", "Zoom out", "firefox"),
+        ("ctrl+0", "Zoom reset", "firefox"),
+        ("ctrl+left-bracket", "Back", "firefox"),
+        ("ctrl+right-bracket", "Forward", "firefox"),
+        ("ctrl+shift+p", "New private window", "firefox"),
+        ("ctrl+shift+n", "Undo close window", "firefox"),
+        ("alt+enter", "Open address or search in new foreground tab", "firefox"),
+        ("alt+shift+enter", "Open address or search in new background tab", "firefox"),
+        ("shift+enter", "Open address or search in new window", "firefox"),
+        ("alt+d", "Focus address bar", "firefox"),
+        ("ctrl+k", "Focus search bar", "firefox"),
+        ("ctrl+e", "Focus address or search", "firefox"),
+        ("ctrl+g", "Find again", "firefox"),
+        ("ctrl+shift+g", "Find previous", "firefox"),
+        ("ctrl+h", "History sidebar", "firefox"),
+        ("ctrl+shift+h", "History library", "firefox"),
+        ("ctrl+b", "Bookmarks sidebar", "firefox"),
+        ("ctrl+shift+b", "Bookmarks toolbar", "firefox"),
+        ("ctrl+shift+d", "Bookmark all tabs", "firefox"),
+        ("ctrl+shift+o", "All bookmarks", "firefox"),
+        ("ctrl+j", "Downloads", "firefox"),
+        ("ctrl+shift+y", "Downloads", "firefox"),
+        ("ctrl+shift+a", "Add-ons", "firefox"),
+        ("ctrl+shift+i", "Developer tools", "firefox"),
+        ("ctrl+shift+k", "Web console", "firefox"),
+        ("ctrl+shift+c", "Inspector", "firefox"),
+        ("ctrl+shift+s", "Take screenshot", "firefox"),
+        ("ctrl+shift+e", "Network monitor", "firefox"),
+        ("ctrl+shift+m", "Responsive design view", "firefox"),
+        ("ctrl+u", "Page source", "firefox"),
+        ("ctrl+shift+j", "Browser console", "firefox"),
+        ("ctrl+i", "Page info", "firefox"),
+        ("ctrl+alt+r", "Reader mode", "firefox"),
+        ("ctrl+m", "Mute or unmute audio", "firefox"),
+        ("ctrl+shift+page-up", "Move tab left", "firefox"),
+        ("ctrl+shift+page-down", "Move tab right", "firefox"),
+        ("ctrl+page-up", "Previous tab", "firefox"),
+        ("ctrl+page-down", "Next tab", "firefox"),
+        ("ctrl+shift+home", "Move tab to start", "firefox"),
+        ("ctrl+shift+end", "Move tab to end", "firefox"),
+        ("ctrl+space", "Select tab with border", "firefox"),
+        ("ctrl+backspace", "Delete word left", "firefox"),
+        ("ctrl+delete", "Delete word right", "firefox"),
+        ("ctrl+left-arrow", "Move one word left", "firefox"),
+        ("ctrl+right-arrow", "Move one word right", "firefox"),
+        ("ctrl+home", "Move to beginning of text", "firefox"),
+        ("ctrl+end", "Move to end of text", "firefox"),
+        ("ctrl+shift+z", "Redo", "firefox"),
+        ("ctrl+shift+delete", "Clear browsing data", "firefox"),
+        ("ctrl+shift+r", "Hard reload", "firefox"),
+        ("ctrl+enter", "Open search from field", "firefox"),
+        ("ctrl+shift+enter", "Open search in new foreground tab", "firefox"),
+        ("ctrl+alt+p", "Presentation mode in PDF viewer", "firefox"),
+        ("ctrl+alt+g", "Focus page number in PDF viewer", "firefox"),
+    ]
+    shortcuts: list[Shortcut] = []
+    for combo, title, context in specs:
+        shortcut = shortcut_from_combo(combo, title=title, context=context, source="mozilla-firefox")
+        if shortcut:
+            shortcuts.append(shortcut)
     return shortcuts
 
 
@@ -492,7 +575,7 @@ def default_shortcut_config_path() -> Path:
 
 def shortcut_from_combo(combo: str, title: str, context: str, source: str) -> Shortcut | None:
     keys = frozenset(parse_combo(combo))
-    if len(keys) < 2 or not (keys & TRIGGER_KEYS):
+    if not keys:
         return None
     if not any(physical_keys(key) for key in keys):
         return None
@@ -617,6 +700,11 @@ def canonical_app(value: str | None) -> str:
         "google-chrome": "chrome",
         "google-chrome-stable": "chrome",
         "code-oss": "code",
+        "firefox-bin": "firefox",
+        "firefox-developer-edition": "firefox",
+        "firefox-esr": "firefox",
+        "mozilla-firefox": "firefox",
+        "navigator": "firefox",
         "visual-studio-code": "code",
         "org-gnome-terminal": "gnome-terminal",
         "org-gnome-console": "terminal",
