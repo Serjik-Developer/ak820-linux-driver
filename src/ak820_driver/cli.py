@@ -704,7 +704,7 @@ def _daemon(args: argparse.Namespace) -> int:
     if args.action == "run":
         return run_daemon(hidraw=args.hidraw, transport=args.transport)
     if args.action == "stop":
-        stopped = stop_daemon()
+        stopped = stop_daemon(hidraw=args.hidraw, transport=args.transport)
         print("daemon stopped" if stopped else "daemon is not running")
         return 0
     if args.action == "status":

@@ -336,7 +336,7 @@ class KeyboardStudio:
         if choice == "run":
             self._start_music_daemon()
         elif choice == "stop":
-            stopped = stop_daemon()
+            stopped = stop_daemon(hidraw=self.hidraw, transport=self.transport)
             self.status = "Music daemon stopped" if stopped else "Music daemon is not running"
 
     def _choose_music_mode(self, stdscr: curses.window) -> str | None:

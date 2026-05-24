@@ -85,6 +85,10 @@ def service_path() -> Path:
     return Path("/etc/systemd/system/ak820-driver.service")
 
 
+def service_name() -> str:
+    return service_path().name
+
+
 def _chown_target(path: Path) -> None:
     if os.geteuid() != 0:
         return
@@ -195,6 +199,10 @@ def is_process_running(pid: int | None) -> bool:
     return True
 
 
+def _cmdline_is_daemon(parts: set[str]) -> bool:
+    return "daemon" in parts and "run" in parts and any(part.endswith("ak820ctl") for part in parts)
+
+
 def is_daemon_running(pid: int | None) -> bool:
     if not is_process_running(pid):
         return False
@@ -204,19 +212,101 @@ def is_daemon_running(pid: int | None) -> bool:
     except OSError:
         return True
     parts = {part.decode(errors="ignore") for part in cmdline if part}
-    return "daemon" in parts and "run" in parts and any(part.endswith("ak820ctl") for part in parts)
+    return _cmdline_is_daemon(parts)
+
+
+def discover_daemon_pids() -> list[int]:
+    pids: list[int] = []
+    proc = Path("/proc")
+    try:
+        entries = list(proc.iterdir())
+    except OSError:
+        return pids
+    current_pid = os.getpid()
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            pid = int(entry.name)
+        except ValueError:
+            continue
+        if pid == current_pid:
+            continue
+        try:
+            cmdline = (entry / "cmdline").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        parts = {part.decode(errors="ignore") for part in cmdline if part}
+        if _cmdline_is_daemon(parts):
+            pids.append(pid)
+    return sorted(set(pids))
+
+
+def _remember_pid(pid: int | None) -> None:
+    if not pid:
+        return
+    try:
+        pid_path().write_text(str(pid), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def is_autostart_service_active() -> bool:
+    if not service_path().exists():
+        return False
+    try:
+        result = subprocess.run(
+            ["systemctl", "is-active", "--quiet", service_name()],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except OSError:
+        return False
+    return result.returncode == 0
+
+
+def autostart_service_pid() -> int | None:
+    if not service_path().exists():
+        return None
+    try:
+        result = subprocess.run(
+            ["systemctl", "show", "--property", "MainPID", "--value", service_name()],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    try:
+        pid = int(result.stdout.strip() or "0")
+    except ValueError:
+        return None
+    return pid or None
 
 
 def daemon_status() -> dict[str, object]:
     pid = read_pid()
+    pid_running = is_daemon_running(pid)
+    service_active = is_autostart_service_active()
+    service_pid = autostart_service_pid() if service_active else None
+    discovered = discover_daemon_pids()
+    fallback_pid = discovered[0] if discovered else None
+    active_pid = pid if pid_running else service_pid or fallback_pid
+    if active_pid and not pid_running:
+        _remember_pid(active_pid)
     return {
-        "running": is_daemon_running(pid),
-        "pid": pid,
+        "running": pid_running or service_active or bool(discovered),
+        "pid": active_pid,
         "config": config_path(),
         "log": log_path(),
         "runtime": runtime_dir(),
         "service": service_path(),
         "autostart": service_path().exists(),
+        "service_active": service_active,
     }
 
 
@@ -254,7 +344,7 @@ WantedBy=multi-user.target
     path = service_path()
     path.write_text(content, encoding="utf-8")
     subprocess.run(["systemctl", "daemon-reload"], check=True)
-    subprocess.run(["systemctl", "enable", "--now", path.name], check=True)
+    subprocess.run(["systemctl", "enable", "--now", service_name()], check=True)
     return path
 
 
@@ -262,7 +352,7 @@ def uninstall_autostart() -> bool:
     if os.geteuid() != 0:
         raise PermissionError("autostart uninstall needs root; run with sudo")
     path = service_path()
-    subprocess.run(["systemctl", "disable", "--now", path.name], check=False)
+    subprocess.run(["systemctl", "disable", "--now", service_name()], check=False)
     existed = path.exists()
     if existed:
         path.unlink()
@@ -281,6 +371,12 @@ def start_daemon(config: DaemonConfig, hidraw: str | None = None, transport: str
     pid = read_pid()
     if is_daemon_running(pid):
         return pid, False
+    if is_autostart_service_active():
+        return autostart_service_pid(), False
+    discovered = discover_daemon_pids()
+    if discovered:
+        _remember_pid(discovered[0])
+        return discovered[0], False
 
     root = Path(__file__).resolve().parents[2]
     executable = root / "bin" / "ak820ctl"
@@ -304,20 +400,38 @@ def start_daemon(config: DaemonConfig, hidraw: str | None = None, transport: str
     return process.pid, True
 
 
-def stop_daemon(timeout: float = 2.0) -> bool:
+def stop_daemon(timeout: float = 2.0, hidraw: str | None = None, transport: str = "auto", reset_lighting: bool = True) -> bool:
+    stopped = False
+    service_was_active = is_autostart_service_active()
+    service_pid = autostart_service_pid() if service_was_active else None
     if service_path().exists() and os.geteuid() == 0:
-        subprocess.run(["systemctl", "stop", service_path().name], check=False)
-    pid = read_pid()
-    if not is_daemon_running(pid):
-        return False
-    assert pid is not None
-    os.kill(pid, signal.SIGTERM)
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if not is_process_running(pid):
-            return True
-        time.sleep(0.05)
-    return not is_process_running(pid)
+        result = subprocess.run(["systemctl", "stop", service_name()], check=False)
+        stopped = service_was_active and (result.returncode == 0 or not is_autostart_service_active())
+    candidates = [read_pid(), service_pid, *discover_daemon_pids()]
+    for pid in sorted({candidate for candidate in candidates if candidate}):
+        if not is_daemon_running(pid):
+            continue
+        os.kill(pid, signal.SIGTERM)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if not is_process_running(pid):
+                stopped = True
+                break
+            time.sleep(0.05)
+        stopped = stopped or not is_process_running(pid)
+
+    if stopped and reset_lighting:
+        _reset_lighting_after_stop(hidraw, transport)
+    return stopped
+
+
+def _reset_lighting_after_stop(hidraw: str | None, transport: str) -> None:
+    try:
+        config = read_config()
+        color = config.fixed_color if config.color_mode == "fixed" else Rgb(255, 255, 255)
+        AK820Controller(hidraw, transport=transport).set_evision_light(6, color, brightness=5, speed=2)
+    except (HidrawError, OSError, ValueError) as exc:
+        print(f"daemon stop reset skipped: {exc}", flush=True)
 
 
 def run_daemon(hidraw: str | None = None, transport: str = "auto") -> int:
