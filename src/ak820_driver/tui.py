@@ -10,7 +10,13 @@ from .controller import AK820Controller
 from .cli import _music_driver_style_frame, _music_status_line, _overlay_text_word
 from .keymap import INDEX_TO_KEY, key_index
 from .layout import CHAR_TO_KEY, layout_boxes
-from .live_animations import LIVE_ANIMATION_NAMES, LIVE_ANIMATION_TITLES, live_animation_frame
+from .live_animations import (
+    LIVE_ANIMATION_NAMES,
+    LIVE_ANIMATION_TITLES,
+    decay_key_boosts,
+    live_animation_frame,
+    register_key_boost,
+)
 from .lyrics import SpotifyLyricsTracker
 from .protocol import CUSTOM_RGB_SLOTS, Rgb, set_rgb_slot
 
@@ -353,13 +359,22 @@ class KeyboardStudio:
         frame = 0
         stream_started = False
         last_status = 0.0
+        key_heat: dict[int, float] = {}
+        global_heat = 0.0
         stdscr.nodelay(True)
         stdscr.timeout(0)
-        self.status = f"Live {effect}; press any key to stop"
+        self.status = f"Live {effect}; Esc/q stop, typing boosts"
         try:
             while True:
                 started = time.monotonic()
-                table = live_animation_frame(effect, frame, fps=fps, brightness=0.9)
+                table = live_animation_frame(
+                    effect,
+                    frame,
+                    fps=fps,
+                    brightness=0.9,
+                    key_heat=key_heat,
+                    global_heat=global_heat,
+                )
                 if not stream_started:
                     result = self.controller.set_audio_stream(table)
                     stream_started = True
@@ -367,14 +382,18 @@ class KeyboardStudio:
                     result = self.controller.update_audio_stream(table)
                 now = time.monotonic()
                 if now - last_status >= 1.0:
-                    self.status = f"Live {effect} frame {frame} via {result.device}; press any key to stop"
+                    self.status = f"Live {effect} frame {frame} via {result.device}; Esc/q stop, typing boosts"
                     last_status = now
                 self._draw(stdscr)
                 frame += 1
-                if stdscr.getch() != -1:
+                key = stdscr.getch()
+                if key in (27, ord("q"), ord("Q")):
                     self._store_audio_table(table)
                     self.status = f"Stopped live {effect}"
                     return
+                if key != -1:
+                    global_heat = self._register_tui_live_key(key_heat, global_heat, key)
+                global_heat = decay_key_boosts(key_heat, global_heat, fps)
                 elapsed = time.monotonic() - started
                 if elapsed < 1.0 / fps:
                     time.sleep(1.0 / fps - elapsed)
@@ -383,6 +402,30 @@ class KeyboardStudio:
         finally:
             stdscr.nodelay(False)
             stdscr.timeout(100)
+
+    def _register_tui_live_key(self, key_heat: dict[int, float], global_heat: float, key: int) -> float:
+        name = None
+        if curses.KEY_F1 <= key <= curses.KEY_F12:
+            name = f"f{key - curses.KEY_F0}"
+        elif key == curses.KEY_LEFT:
+            name = "left-arrow"
+        elif key == curses.KEY_RIGHT:
+            name = "right-arrow"
+        elif key == curses.KEY_UP:
+            name = "up-arrow"
+        elif key == curses.KEY_DOWN:
+            name = "down-arrow"
+        elif key in (10, 13):
+            name = "enter"
+        elif key in (8, 127, curses.KEY_BACKSPACE):
+            name = "backspace"
+        elif key == 9:
+            name = "tab"
+        elif 0 <= key <= 255:
+            name = CHAR_TO_KEY.get(chr(key).lower())
+        if name:
+            return register_key_boost(key_heat, name, global_heat)
+        return min(1.0, global_heat + 0.12)
 
     def _run_music_menu(self, stdscr: curses.window) -> None:
         choice = self._choose_music_mode(stdscr)

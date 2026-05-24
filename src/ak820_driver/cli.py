@@ -10,9 +10,15 @@ from .animations import ANIMATION_NAMES, HARDWARE_ANIMATIONS, SOFTWARE_ANIMATION
 from .audio import AudioCaptureError, PulseAudioLevelSource, default_monitor_source
 from .controller import AK820Controller
 from .hidraw import HidrawError, list_hidraw_devices, packet_to_hex, read_report_descriptor
-from .input_events import find_keyboards, input_devices, read_key_events_multi
+from .input_events import find_keyboards, input_devices, read_key_events_multi, read_key_events_multi_timeout
 from .keymap import INDEX_TO_KEY, key_index
-from .live_animations import DEFAULT_LIVE_ANIMATION, LIVE_ANIMATION_NAMES, live_animation_frame
+from .live_animations import (
+    DEFAULT_LIVE_ANIMATION,
+    LIVE_ANIMATION_NAMES,
+    decay_key_boosts,
+    live_animation_frame,
+    register_key_boost,
+)
 from .lyrics import SpotifyLyricsTracker
 from .pcapng import hid_reports_from_usbpcap
 from .protocol import (
@@ -236,6 +242,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     live_parser = subparsers.add_parser("live-animation", help="run flicker-free live RGB animations")
     live_parser.add_argument("effect", nargs="?", choices=LIVE_ANIMATION_NAMES, default=DEFAULT_LIVE_ANIMATION)
+    live_parser.add_argument("--event", help="force one /dev/input/eventN for typing-reactive effects")
     live_parser.add_argument("--fps", type=float, default=45.0, help="target frames per second")
     live_parser.add_argument("--duration", type=float, default=0.0, help="seconds to run; 0 means forever")
     live_parser.add_argument("--brightness", type=float, default=0.9, help="0.0 to 1.0")
@@ -591,12 +598,35 @@ def _live_animation(args: argparse.Namespace) -> int:
     frame = 0
     last_status = 0.0
     stream_started = False
+    key_heat: dict[int, float] = {}
+    global_heat = 0.0
+    key_events = None
+    if not args.dry_run:
+        try:
+            devices = find_keyboards(args.event)
+            key_events = read_key_events_multi_timeout(devices, timeout_ms=0)
+            print(f"typing-reactive devices={','.join(device.path.name for device in devices)}", flush=True)
+        except FileNotFoundError as exc:
+            print(f"typing-reactive disabled: {exc}", flush=True)
     dry_run_frames = max(1, int(args.duration * fps)) if args.dry_run and args.duration > 0 else 3
     print(f"live-animation={args.effect} fps={fps:g} duration={args.duration:g}s; Ctrl+C to stop", flush=True)
     try:
         while (args.duration <= 0 or time.monotonic() - started < args.duration) and (not args.dry_run or frame < dry_run_frames):
             frame_started = time.monotonic()
-            table = live_animation_frame(args.effect, frame, fps=fps, brightness=brightness)
+            if key_events is not None:
+                try:
+                    global_heat = _drain_live_key_events(key_events, key_heat, global_heat)
+                except OSError as exc:
+                    print(f"typing-reactive disabled: {exc}", flush=True)
+                    key_events = None
+            table = live_animation_frame(
+                args.effect,
+                frame,
+                fps=fps,
+                brightness=brightness,
+                key_heat=key_heat,
+                global_heat=global_heat,
+            )
             if args.dry_run:
                 print(f"frame {frame} bytes={len(table)} first=#{table[0]:02x}{table[1]:02x}{table[2]:02x}", flush=True)
                 frame += 1
@@ -611,12 +641,23 @@ def _live_animation(args: argparse.Namespace) -> int:
                 print(f"frame {frame} via {result.device}", flush=True)
                 last_status = now
             frame += 1
+            global_heat = decay_key_boosts(key_heat, global_heat, fps)
             elapsed = time.monotonic() - frame_started
             if elapsed < frame_delay:
                 time.sleep(frame_delay - elapsed)
     except KeyboardInterrupt:
         print("live-animation stopped", flush=True)
     return 0
+
+
+def _drain_live_key_events(key_events, key_heat: dict[int, float], global_heat: float) -> float:
+    for _ in range(128):
+        event = next(key_events)
+        if event is None:
+            return global_heat
+        if event.value == 1:
+            global_heat = register_key_boost(key_heat, event.name, global_heat)
+    return global_heat
 
 
 def _music_reactive(args: argparse.Namespace) -> int:

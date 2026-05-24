@@ -128,11 +128,14 @@ Run a no-refresh live animation directly:
 sudo ./bin/ak820ctl live-animation cosmic-rift
 sudo ./bin/ak820ctl live-animation aurora-storm --fps 45
 sudo ./bin/ak820ctl live-animation neon-comets --brightness 0.85
+sudo ./bin/ak820ctl live-animation bottom-fire
 ```
 
 These modes use the same `0x12` audio-stream RGB path as the music visualizer,
 so they update live without the full custom-RGB refresh blink. In the studio TUI,
-press `L` to open the Live Animation section and choose an effect.
+press `L` to open the Live Animation section and choose an effect. `bottom-fire`
+keeps Space/Alt/Ctrl hot, raises random flame tongues upward, flashes the top
+row sometimes, and boosts the flame while you type.
 
 ## Shortcut Help
 

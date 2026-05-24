@@ -4,17 +4,20 @@ import colorsys
 import math
 from dataclasses import dataclass
 from functools import lru_cache
+from typing import Mapping
 
+from .keymap import key_index
 from .layout import layout_boxes
 from .protocol import AUDIOMODE_CUSTOM_RGB_BYTES, Rgb
 
 
-LIVE_ANIMATION_NAMES = ("cosmic-rift", "aurora-storm", "neon-comets")
+LIVE_ANIMATION_NAMES = ("cosmic-rift", "aurora-storm", "neon-comets", "bottom-fire")
 DEFAULT_LIVE_ANIMATION = "cosmic-rift"
 LIVE_ANIMATION_TITLES = {
     "cosmic-rift": "Cosmic Rift",
     "aurora-storm": "Aurora Storm",
     "neon-comets": "Neon Comets",
+    "bottom-fire": "7. Огонь снизу",
 }
 
 
@@ -28,12 +31,21 @@ class LivePoint:
     ny: float
 
 
-def live_animation_frame(effect: str, frame: int, fps: float, brightness: float = 0.9) -> bytes:
+def live_animation_frame(
+    effect: str,
+    frame: int,
+    fps: float,
+    brightness: float = 0.9,
+    key_heat: Mapping[int, float] | None = None,
+    global_heat: float = 0.0,
+) -> bytes:
     points = _live_points()
     if not points:
         return bytes(AUDIOMODE_CUSTOM_RGB_BYTES)
 
     brightness = max(0.0, min(1.0, brightness))
+    key_heat = key_heat or {}
+    global_heat = max(0.0, min(1.0, global_heat))
     t = frame / max(1.0, fps)
     center_x, center_y = _center_point(points)
     table = bytearray(AUDIOMODE_CUSTOM_RGB_BYTES)
@@ -45,11 +57,31 @@ def live_animation_frame(effect: str, frame: int, fps: float, brightness: float 
             color = _aurora_storm(point, t, frame, brightness)
         elif effect == "neon-comets":
             color = _neon_comets(point, t, frame, brightness)
+        elif effect == "bottom-fire":
+            color = _bottom_fire(point, t, frame, brightness, key_heat, global_heat)
         else:
             raise ValueError(f"unknown live animation '{effect}'")
         _set_audio_index(table, point.index, color)
 
     return bytes(table)
+
+
+def register_key_boost(key_heat: dict[int, float], key_name: str, global_heat: float) -> float:
+    try:
+        index = key_index(key_name)
+    except ValueError:
+        return min(1.0, global_heat + 0.16)
+    key_heat[index] = min(1.0, key_heat.get(index, 0.0) + 0.95)
+    return min(1.0, global_heat + 0.28)
+
+
+def decay_key_boosts(key_heat: dict[int, float], global_heat: float, fps: float) -> float:
+    decay = 0.055 ** (1.0 / max(1.0, fps))
+    for index in list(key_heat):
+        key_heat[index] *= decay
+        if key_heat[index] < 0.025:
+            del key_heat[index]
+    return global_heat * decay
 
 
 @lru_cache(maxsize=1)
@@ -82,6 +114,11 @@ def _center_point(points: tuple[LivePoint, ...]) -> tuple[float, float]:
     )
 
 
+@lru_cache(maxsize=1)
+def _points_by_index() -> dict[int, LivePoint]:
+    return {point.index: point for point in _live_points()}
+
+
 def _cosmic_rift(point: LivePoint, t: float, frame: int, center_x: float, center_y: float, brightness: float) -> Rgb:
     dx = (point.nx - center_x) * 1.34
     dy = (point.ny - center_y) * 1.05
@@ -93,7 +130,6 @@ def _cosmic_rift(point: LivePoint, t: float, frame: int, center_x: float, center
 
     ring_radius = 0.18 + 0.12 * _wave(t * 0.70)
     ring = max(0.0, 1.0 - abs(distance - ring_radius) / 0.055) ** 2
-
 
     outward_radius = 0.10 + ((t * 0.34) % 0.62)
     shockwave = max(0.0, 1.0 - abs(distance - outward_radius) / 0.065) ** 2
@@ -158,8 +194,82 @@ def _neon_comets(point: LivePoint, t: float, frame: int, brightness: float) -> R
     return _max_rgb(base, comet_color)
 
 
+def _bottom_fire(
+    point: LivePoint,
+    t: float,
+    frame: int,
+    brightness: float,
+    key_heat: Mapping[int, float],
+    global_heat: float,
+) -> Rgb:
+    row_up = 1.0 - point.ny
+    local_heat = _local_key_heat(point, key_heat)
+    typing_heat = max(local_heat, global_heat * 0.72)
+
+    slow = _wave(point.nx * 2.6 + t * 0.86 + math.sin(point.nx * 6.0 + t * 1.2) * 0.22)
+    fast = max(0.0, math.sin((point.nx * 8.4 - t * 2.65 + point.y * 0.31) * math.tau)) ** 2.8
+    lick = max(0.0, math.sin((point.nx * 13.0 + t * 3.45 + point.y * 0.63) * math.tau)) ** 5.0
+    flame_height = 0.32 + slow * 0.24 + fast * 0.18 + lick * 0.12 + global_heat * 0.20 + local_heat * 0.30
+
+    body = max(0.0, 1.0 - row_up / max(0.04, flame_height))
+    body = body ** 1.45
+    flicker = 0.68 + 0.32 * _wave(t * 7.0 + point.nx * 4.1 + point.y * 0.73)
+
+    bottom_keys = {"space", "left-alt", "right-alt", "left-ctrl", "right-ctrl", "left-win", "fn"}
+    bottom_floor = 0.0
+    if point.name in bottom_keys:
+        bottom_floor = 0.92 + 0.08 * _wave(t * 5.2 + point.x * 0.17)
+    elif row_up < 0.18:
+        bottom_floor = (1.0 - row_up / 0.18) * 0.58
+
+    spark = _top_spark(point, frame, global_heat)
+    intensity = min(1.0, max(bottom_floor, body * flicker + typing_heat * 0.38, spark))
+    if spark > 0.0 and spark >= intensity * 0.92:
+        return _hsv(0.12, 0.35, spark * brightness)
+
+    heat_mix = min(1.0, body + bottom_floor * 0.42 + typing_heat * 0.35)
+    hue = 0.010 + heat_mix * 0.095
+    if row_up > flame_height * 0.72:
+        hue = max(0.0, hue - 0.035)
+    saturation = 1.0 - min(0.22, heat_mix * 0.14)
+    return _hsv(hue, saturation, intensity * brightness)
+
+
+def _local_key_heat(point: LivePoint, key_heat: Mapping[int, float]) -> float:
+    if not key_heat:
+        return 0.0
+    points = _points_by_index()
+    local = 0.0
+    for index, heat in key_heat.items():
+        hot = points.get(index)
+        if hot is None:
+            continue
+        distance = math.hypot((point.nx - hot.nx) * 1.45, (point.ny - hot.ny) * 1.18)
+        spread = max(0.0, 1.0 - distance / 0.34) ** 2
+        local = max(local, heat * spread)
+    return min(1.0, local)
+
+
+def _top_spark(point: LivePoint, frame: int, global_heat: float) -> float:
+    if point.ny > 0.03:
+        return 0.0
+    window = frame // 4
+    chance = _random01(point.index * 109 + window * 43)
+    threshold = 0.965 - global_heat * 0.050
+    if chance < threshold:
+        return 0.0
+    age = frame % 4
+    fade = (1.0 - age / 4.0) ** 0.7
+    return min(1.0, (0.54 + global_heat * 0.38 + (chance - threshold) / max(0.001, 1.0 - threshold) * 0.36) * fade)
+
+
 def _wave(value: float) -> float:
     return (math.sin(value * math.tau) + 1.0) / 2.0
+
+
+def _random01(seed: int) -> float:
+    value = math.sin(seed * 12.9898 + 78.233) * 43758.5453
+    return value - math.floor(value)
 
 
 def _hsv(hue: float, saturation: float, value: float) -> Rgb:
