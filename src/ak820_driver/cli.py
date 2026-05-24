@@ -248,6 +248,14 @@ def build_parser() -> argparse.ArgumentParser:
     live_parser.add_argument("--brightness", type=float, default=0.9, help="0.0 to 1.0")
     live_parser.add_argument("--dry-run", action="store_true", help="generate frames without sending to the keyboard")
 
+    game_parser = subparsers.add_parser("game", help="run LED games on the keyboard")
+    game_subparsers = game_parser.add_subparsers(dest="game", required=True)
+    snake_parser = game_subparsers.add_parser("snake", help="play Snake on the keyboard LEDs")
+    snake_parser.add_argument("--event", help="force one /dev/input/eventN for arrow controls")
+    snake_parser.add_argument("--fps", type=float, default=7.0, help="game ticks per second")
+    snake_parser.add_argument("--duration", type=float, default=0.0, help="seconds to run; 0 means forever")
+    snake_parser.add_argument("--dry-run", action="store_true", help="simulate the game without sending to the keyboard")
+
     music_parser = subparsers.add_parser("music-reactive", help="drive hardware lighting from PipeWire/PulseAudio output level")
     music_parser.add_argument("--source", help="PulseAudio/PipeWire source, defaults to the current sink monitor")
     music_parser.add_argument("--fps", type=float, default=0.0, help="lighting updates per second; 0 chooses the driver-like default")
@@ -648,6 +656,22 @@ def _live_animation(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         print("live-animation stopped", flush=True)
     return 0
+
+
+def _game(args: argparse.Namespace) -> int:
+    if args.game == "snake":
+        from .games import run_snake_game
+
+        return run_snake_game(
+            hidraw=args.hidraw,
+            transport=args.transport,
+            event=args.event,
+            fps=args.fps,
+            duration=args.duration,
+            dry_run=args.dry_run,
+        )
+    print(f"error: unknown game '{args.game}'", file=sys.stderr)
+    return 2
 
 
 def _drain_live_key_events(key_events, key_heat: dict[int, float], global_heat: float) -> float:
@@ -1255,6 +1279,8 @@ def main(argv: list[str] | None = None) -> int:
             return _animate(args)
         if args.command == "live-animation":
             return _live_animation(args)
+        if args.command == "game":
+            return _game(args)
         if args.command == "music-reactive":
             return _music_reactive(args)
         if args.command == "daemon":

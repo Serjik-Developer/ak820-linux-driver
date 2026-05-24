@@ -10,6 +10,7 @@ Current supported surface:
 - custom per-key RGB writes for all mapped keys;
 - terminal studio UI with a centered keyboard layout and mouse/key selection;
 - flicker-free live animations through the keyboard audio-stream protocol;
+- game mode with Snake on the keyboard LEDs;
 - hardware audio-reactive lighting stream, without rewriting the full custom
   RGB table every frame;
 - Spotify lyrics overlay for music modes;
@@ -23,6 +24,7 @@ cd ~/Projects/ak820-linux-driver
 sudo ./bin/ak820ctl mode static --color '#00aaff' --brightness 5
 sudo ./bin/ak820ctl studio
 sudo ./bin/ak820ctl live-animation cosmic-rift
+sudo ./bin/ak820ctl game snake
 ```
 
 Start the current music driver mode directly:
@@ -80,6 +82,7 @@ sudo ./bin/ak820ctl shortcut-help
 sudo ./bin/ak820ctl studio
 sudo ./bin/ak820ctl animate wave
 sudo ./bin/ak820ctl live-animation cosmic-rift
+sudo ./bin/ak820ctl game snake
 sudo ./bin/ak820ctl music-reactive --engine hardware --style type1
 ./bin/ak820ctl daemon status
 ./bin/ak820ctl replay-pcap ~/capture.pcapng
@@ -110,6 +113,7 @@ and a clickable color palette.
 - press `S` to sync the current table to the keyboard;
 - press `H` to enter a custom hex brush;
 - press `L` for the live animation menu;
+- press `G` for game mode;
 - press `W` or `O` to fill white/off;
 - press `A` for animation menu;
 - press `M` for music/daemon menu;
@@ -136,6 +140,20 @@ so they update live without the full custom-RGB refresh blink. In the studio TUI
 press `L` to open the Live Animation section and choose an effect. `bottom-fire`
 keeps Space/Alt/Ctrl hot, raises random flame tongues upward, flashes the top
 row sometimes, and boosts the flame while you type.
+
+## Game Mode
+
+Run Snake directly on the keyboard LEDs:
+
+```bash
+sudo ./bin/ak820ctl game snake
+sudo ./bin/ak820ctl game snake --fps 9
+```
+
+Use the arrow keys to move. The snake wraps across the physical keyboard rows,
+red/orange is food, green is the snake, and the function row shows score. Press
+Esc to stop. In the studio TUI, press `G`, choose Snake, then use the same arrow
+controls; `r` restarts the game.
 
 ## Shortcut Help
 

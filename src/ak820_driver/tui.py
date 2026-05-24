@@ -8,6 +8,7 @@ from .audio import AudioCaptureError, PulseAudioLevelSource, default_monitor_sou
 from .background import DaemonConfig, daemon_status, install_autostart, read_config, start_daemon, stop_daemon, uninstall_autostart, write_config
 from .controller import AK820Controller
 from .cli import _music_driver_style_frame, _music_status_line, _overlay_text_word
+from .games import SnakeGame
 from .keymap import INDEX_TO_KEY, key_index
 from .layout import CHAR_TO_KEY, layout_boxes
 from .live_animations import (
@@ -116,7 +117,7 @@ class KeyboardStudio:
         start_x = max(0, (width - layout_width) // 2)
         title = "AK820 RGB Studio"
         stdscr.addstr(0, max(0, (width - len(title)) // 2), title, curses.A_BOLD)
-        brush_text = f"Brush {_to_hex(self.brush)} | Enter paint | mouse/type select | A animate | L live | M music | S sync | W white | O off | H hex | Q quit"
+        brush_text = f"Brush {_to_hex(self.brush)} | Enter paint | mouse/type select | A animate | L live | G game | M music | S sync | W white | O off | H hex | Q quit"
         stdscr.addstr(1, max(0, (width - len(brush_text)) // 2), brush_text[: width - 1])
 
         for box in self.boxes:
@@ -206,6 +207,8 @@ class KeyboardStudio:
             self._run_animation(stdscr)
         elif key in (ord("L"), ord("l")):
             self._run_live_animation_menu(stdscr)
+        elif key in (ord("G"), ord("g")):
+            self._run_game_menu(stdscr)
         elif key in (ord("M"), ord("m")):
             self._run_music_menu(stdscr)
         elif curses.KEY_F1 <= key <= curses.KEY_F12:
@@ -426,6 +429,70 @@ class KeyboardStudio:
         if name:
             return register_key_boost(key_heat, name, global_heat)
         return min(1.0, global_heat + 0.12)
+
+    def _run_game_menu(self, stdscr: curses.window) -> None:
+        choice = self._choose_game(stdscr)
+        if choice is None:
+            self.status = "Game cancelled"
+            return
+        if choice == "snake":
+            self._run_snake_game(stdscr)
+
+    def _run_snake_game(self, stdscr: curses.window) -> None:
+        fps = 7.0
+        game = SnakeGame()
+        frame = 0
+        stream_started = False
+        last_status = 0.0
+        stdscr.nodelay(True)
+        stdscr.timeout(0)
+        self.status = "Snake; arrows move, Esc/q stop"
+        try:
+            while True:
+                started = time.monotonic()
+                key = stdscr.getch()
+                if key in (27, ord("q"), ord("Q")):
+                    self.status = f"Stopped snake score={game.score}"
+                    return
+                if key in (ord("r"), ord("R")):
+                    game.reset()
+                direction = self._snake_direction_from_key(key)
+                if direction:
+                    game.turn(direction)
+
+                game.step()
+                table = game.frame(frame)
+                if not stream_started:
+                    result = self.controller.set_audio_stream(table)
+                    stream_started = True
+                else:
+                    result = self.controller.update_audio_stream(table)
+                self._store_audio_table(table)
+                now = time.monotonic()
+                if now - last_status >= 0.6:
+                    self.status = f"Snake score={game.score} via {result.device}; arrows move, r reset, Esc/q stop"
+                    last_status = now
+                self._draw(stdscr)
+                frame += 1
+                elapsed = time.monotonic() - started
+                if elapsed < 1.0 / fps:
+                    time.sleep(1.0 / fps - elapsed)
+        except Exception as exc:
+            self.status = f"Snake failed: {exc}"
+        finally:
+            stdscr.nodelay(False)
+            stdscr.timeout(100)
+
+    def _snake_direction_from_key(self, key: int) -> str | None:
+        if key == curses.KEY_LEFT:
+            return "left"
+        if key == curses.KEY_RIGHT:
+            return "right"
+        if key == curses.KEY_UP:
+            return "up"
+        if key == curses.KEY_DOWN:
+            return "down"
+        return None
 
     def _run_music_menu(self, stdscr: curses.window) -> None:
         choice = self._choose_music_mode(stdscr)
@@ -749,6 +816,51 @@ class KeyboardStudio:
                 if 0 <= row < len(LIVE_ANIMATION_NAMES) and start_x <= x < start_x + box_width:
                     stdscr.timeout(100)
                     return LIVE_ANIMATION_NAMES[row]
+
+    def _choose_game(self, stdscr: curses.window) -> str | None:
+        items = ["snake"]
+        selected = 0
+        stdscr.timeout(-1)
+        while True:
+            self._draw(stdscr)
+            height, width = stdscr.getmaxyx()
+            box_width = 36
+            box_height = len(items) + 5
+            start_y = max(2, (height - box_height) // 2)
+            start_x = max(0, (width - box_width) // 2)
+            self._draw_menu_box(stdscr, start_y, start_x, box_height, box_width, "Game Mode")
+            stdscr.addstr(start_y + 1, start_x + 2, "LED keyboard games"[: box_width - 4], curses.A_DIM)
+            for index, name in enumerate(items):
+                prefix = ">" if index == selected else " "
+                label = "Snake"
+                attr = curses.A_REVERSE | curses.A_BOLD if index == selected else curses.A_NORMAL
+                stdscr.addstr(start_y + 2 + index, start_x + 2, f"{prefix} {label}".ljust(box_width - 4), attr)
+            hint = "Enter run | Esc cancel"
+            stdscr.addstr(start_y + box_height - 1, start_x + 2, hint[: box_width - 4], curses.A_DIM)
+            stdscr.refresh()
+
+            key = stdscr.getch()
+            if key in (27, ord("q"), ord("Q")):
+                stdscr.timeout(100)
+                return None
+            if key in (curses.KEY_UP, ord("k"), ord("K")):
+                selected = (selected - 1) % len(items)
+            elif key in (curses.KEY_DOWN, ord("j"), ord("J"), 9):
+                selected = (selected + 1) % len(items)
+            elif key in (10, 13, ord(" ")):
+                stdscr.timeout(100)
+                return items[selected]
+            elif key == curses.KEY_MOUSE:
+                try:
+                    _, x, y, _, state = curses.getmouse()
+                except curses.error:
+                    continue
+                if not state & (curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED):
+                    continue
+                row = y - (start_y + 2)
+                if 0 <= row < len(items) and start_x <= x < start_x + box_width:
+                    stdscr.timeout(100)
+                    return items[row]
 
     def _draw_menu_box(
         self,
