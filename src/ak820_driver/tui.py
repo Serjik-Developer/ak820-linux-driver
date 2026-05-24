@@ -10,6 +10,7 @@ from .controller import AK820Controller
 from .cli import _music_driver_style_frame, _music_status_line, _overlay_text_word
 from .keymap import INDEX_TO_KEY, key_index
 from .layout import CHAR_TO_KEY, layout_boxes
+from .live_animations import LIVE_ANIMATION_NAMES, LIVE_ANIMATION_TITLES, live_animation_frame
 from .lyrics import SpotifyLyricsTracker
 from .protocol import CUSTOM_RGB_SLOTS, Rgb, set_rgb_slot
 
@@ -109,7 +110,7 @@ class KeyboardStudio:
         start_x = max(0, (width - layout_width) // 2)
         title = "AK820 RGB Studio"
         stdscr.addstr(0, max(0, (width - len(title)) // 2), title, curses.A_BOLD)
-        brush_text = f"Brush {_to_hex(self.brush)} | Enter paint | mouse/type select | A animate | M music | S sync | W white | O off | H hex | Q quit"
+        brush_text = f"Brush {_to_hex(self.brush)} | Enter paint | mouse/type select | A animate | L live | M music | S sync | W white | O off | H hex | Q quit"
         stdscr.addstr(1, max(0, (width - len(brush_text)) // 2), brush_text[: width - 1])
 
         for box in self.boxes:
@@ -197,6 +198,8 @@ class KeyboardStudio:
             self._set_hex_brush(stdscr)
         elif key in (ord("A"), ord("a")):
             self._run_animation(stdscr)
+        elif key in (ord("L"), ord("l")):
+            self._run_live_animation_menu(stdscr)
         elif key in (ord("M"), ord("m")):
             self._run_music_menu(stdscr)
         elif curses.KEY_F1 <= key <= curses.KEY_F12:
@@ -270,6 +273,16 @@ class KeyboardStudio:
         except Exception as exc:  # curses UI should keep running after send errors.
             self.status = f"Send failed: {exc}"
 
+    def _store_audio_table(self, table: bytes) -> None:
+        self.table = _base_table("off")
+        self.table[: min(len(self.table), len(table))] = table[: min(len(self.table), len(table))]
+        for index, name in INDEX_TO_KEY.items():
+            if name is None:
+                continue
+            offset = index * 3
+            if offset + 3 <= len(table):
+                self.colors[index] = Rgb(table[offset], table[offset + 1], table[offset + 2])
+
     def _set_hex_brush(self, stdscr: curses.window) -> None:
         value = _prompt(stdscr, "Brush color #rrggbb: ")
         text = value.strip().lstrip("#")
@@ -326,6 +339,49 @@ class KeyboardStudio:
         except Exception as exc:
             self.status = f"Animation failed: {exc}"
         finally:
+            stdscr.timeout(100)
+
+    def _run_live_animation_menu(self, stdscr: curses.window) -> None:
+        value = self._choose_live_animation(stdscr)
+        if value is None:
+            self.status = "Live animation cancelled"
+            return
+        self._run_live_animation(stdscr, value)
+
+    def _run_live_animation(self, stdscr: curses.window, effect: str) -> None:
+        fps = 45.0
+        frame = 0
+        stream_started = False
+        last_status = 0.0
+        stdscr.nodelay(True)
+        stdscr.timeout(0)
+        self.status = f"Live {effect}; press any key to stop"
+        try:
+            while True:
+                started = time.monotonic()
+                table = live_animation_frame(effect, frame, fps=fps, brightness=0.9)
+                if not stream_started:
+                    result = self.controller.set_audio_stream(table)
+                    stream_started = True
+                else:
+                    result = self.controller.update_audio_stream(table)
+                now = time.monotonic()
+                if now - last_status >= 1.0:
+                    self.status = f"Live {effect} frame {frame} via {result.device}; press any key to stop"
+                    last_status = now
+                self._draw(stdscr)
+                frame += 1
+                if stdscr.getch() != -1:
+                    self._store_audio_table(table)
+                    self.status = f"Stopped live {effect}"
+                    return
+                elapsed = time.monotonic() - started
+                if elapsed < 1.0 / fps:
+                    time.sleep(1.0 / fps - elapsed)
+        except Exception as exc:
+            self.status = f"Live animation failed: {exc}"
+        finally:
+            stdscr.nodelay(False)
             stdscr.timeout(100)
 
     def _run_music_menu(self, stdscr: curses.window) -> None:
@@ -605,6 +661,51 @@ class KeyboardStudio:
                 if 0 <= row < len(ANIMATION_NAMES) and start_x <= x < start_x + box_width:
                     stdscr.timeout(100)
                     return ANIMATION_NAMES[row]
+
+    def _choose_live_animation(self, stdscr: curses.window) -> str | None:
+        selected = 0
+        stdscr.timeout(-1)
+        while True:
+            self._draw(stdscr)
+            height, width = stdscr.getmaxyx()
+            box_width = 42
+            box_height = len(LIVE_ANIMATION_NAMES) + 5
+            start_y = max(2, (height - box_height) // 2)
+            start_x = max(0, (width - box_width) // 2)
+            self._draw_menu_box(stdscr, start_y, start_x, box_height, box_width, "Live Animation")
+            stdscr.addstr(start_y + 1, start_x + 2, "audio-stream RGB, no full refresh"[: box_width - 4], curses.A_DIM)
+            for index, name in enumerate(LIVE_ANIMATION_NAMES):
+                prefix = ">" if index == selected else " "
+                label = LIVE_ANIMATION_TITLES.get(name, name)
+                text = f"{prefix} {label}"
+                attr = curses.A_REVERSE | curses.A_BOLD if index == selected else curses.A_NORMAL
+                stdscr.addstr(start_y + 2 + index, start_x + 2, text.ljust(box_width - 4), attr)
+            hint = "Enter run | Esc cancel"
+            stdscr.addstr(start_y + box_height - 1, start_x + 2, hint[: box_width - 4], curses.A_DIM)
+            stdscr.refresh()
+
+            key = stdscr.getch()
+            if key in (27, ord("q"), ord("Q")):
+                stdscr.timeout(100)
+                return None
+            if key in (curses.KEY_UP, ord("k"), ord("K")):
+                selected = (selected - 1) % len(LIVE_ANIMATION_NAMES)
+            elif key in (curses.KEY_DOWN, ord("j"), ord("J"), 9):
+                selected = (selected + 1) % len(LIVE_ANIMATION_NAMES)
+            elif key in (10, 13, ord(" ")):
+                stdscr.timeout(100)
+                return LIVE_ANIMATION_NAMES[selected]
+            elif key == curses.KEY_MOUSE:
+                try:
+                    _, x, y, _, state = curses.getmouse()
+                except curses.error:
+                    continue
+                if not state & (curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED):
+                    continue
+                row = y - (start_y + 2)
+                if 0 <= row < len(LIVE_ANIMATION_NAMES) and start_x <= x < start_x + box_width:
+                    stdscr.timeout(100)
+                    return LIVE_ANIMATION_NAMES[row]
 
     def _draw_menu_box(
         self,

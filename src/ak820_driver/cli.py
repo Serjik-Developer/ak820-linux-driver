@@ -12,6 +12,7 @@ from .controller import AK820Controller
 from .hidraw import HidrawError, list_hidraw_devices, packet_to_hex, read_report_descriptor
 from .input_events import find_keyboards, input_devices, read_key_events_multi
 from .keymap import INDEX_TO_KEY, key_index
+from .live_animations import DEFAULT_LIVE_ANIMATION, LIVE_ANIMATION_NAMES, live_animation_frame
 from .lyrics import SpotifyLyricsTracker
 from .pcapng import hid_reports_from_usbpcap
 from .protocol import (
@@ -232,6 +233,13 @@ def build_parser() -> argparse.ArgumentParser:
         default="auto",
         help="hardware uses built-in keyboard effects and does not stream frames",
     )
+
+    live_parser = subparsers.add_parser("live-animation", help="run flicker-free live RGB animations")
+    live_parser.add_argument("effect", nargs="?", choices=LIVE_ANIMATION_NAMES, default=DEFAULT_LIVE_ANIMATION)
+    live_parser.add_argument("--fps", type=float, default=45.0, help="target frames per second")
+    live_parser.add_argument("--duration", type=float, default=0.0, help="seconds to run; 0 means forever")
+    live_parser.add_argument("--brightness", type=float, default=0.9, help="0.0 to 1.0")
+    live_parser.add_argument("--dry-run", action="store_true", help="generate frames without sending to the keyboard")
 
     music_parser = subparsers.add_parser("music-reactive", help="drive hardware lighting from PipeWire/PulseAudio output level")
     music_parser.add_argument("--source", help="PulseAudio/PipeWire source, defaults to the current sink monitor")
@@ -569,6 +577,45 @@ def _animate(args: argparse.Namespace) -> int:
         elapsed = time.monotonic() - frame_started
         if elapsed < frame_delay:
             time.sleep(frame_delay - elapsed)
+    return 0
+
+
+def _live_animation(args: argparse.Namespace) -> int:
+    import time
+
+    fps = max(1.0, args.fps)
+    frame_delay = 1.0 / fps
+    brightness = max(0.0, min(1.0, args.brightness))
+    controller = AK820Controller(args.hidraw, transport=args.transport)
+    started = time.monotonic()
+    frame = 0
+    last_status = 0.0
+    stream_started = False
+    dry_run_frames = max(1, int(args.duration * fps)) if args.dry_run and args.duration > 0 else 3
+    print(f"live-animation={args.effect} fps={fps:g} duration={args.duration:g}s; Ctrl+C to stop", flush=True)
+    try:
+        while (args.duration <= 0 or time.monotonic() - started < args.duration) and (not args.dry_run or frame < dry_run_frames):
+            frame_started = time.monotonic()
+            table = live_animation_frame(args.effect, frame, fps=fps, brightness=brightness)
+            if args.dry_run:
+                print(f"frame {frame} bytes={len(table)} first=#{table[0]:02x}{table[1]:02x}{table[2]:02x}", flush=True)
+                frame += 1
+                continue
+            if not stream_started:
+                result = controller.set_audio_stream(table)
+                stream_started = True
+            else:
+                result = controller.update_audio_stream(table)
+            now = time.monotonic()
+            if now - last_status >= 1.0:
+                print(f"frame {frame} via {result.device}", flush=True)
+                last_status = now
+            frame += 1
+            elapsed = time.monotonic() - frame_started
+            if elapsed < frame_delay:
+                time.sleep(frame_delay - elapsed)
+    except KeyboardInterrupt:
+        print("live-animation stopped", flush=True)
     return 0
 
 
@@ -1165,6 +1212,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "animate":
             return _animate(args)
+        if args.command == "live-animation":
+            return _live_animation(args)
         if args.command == "music-reactive":
             return _music_reactive(args)
         if args.command == "daemon":

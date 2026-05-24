@@ -9,6 +9,7 @@ Current supported surface:
 - firmware RGB modes: static, breath, spectrum, rain, stars, wave, and others;
 - custom per-key RGB writes for all mapped keys;
 - terminal studio UI with a centered keyboard layout and mouse/key selection;
+- flicker-free live animations through the keyboard audio-stream protocol;
 - hardware audio-reactive lighting stream, without rewriting the full custom
   RGB table every frame;
 - Spotify lyrics overlay for music modes;
@@ -21,6 +22,7 @@ cd ~/Projects/ak820-linux-driver
 ./bin/ak820ctl devices
 sudo ./bin/ak820ctl mode static --color '#00aaff' --brightness 5
 sudo ./bin/ak820ctl studio
+sudo ./bin/ak820ctl live-animation cosmic-rift
 ```
 
 Start the current music driver mode directly:
@@ -77,6 +79,7 @@ sudo ./bin/ak820ctl shortcut-help
 
 sudo ./bin/ak820ctl studio
 sudo ./bin/ak820ctl animate wave
+sudo ./bin/ak820ctl live-animation cosmic-rift
 sudo ./bin/ak820ctl music-reactive --engine hardware --style type1
 ./bin/ak820ctl daemon status
 ./bin/ak820ctl replay-pcap ~/capture.pcapng
@@ -106,6 +109,7 @@ and a clickable color palette.
 - use arrow keys or Tab to move selection;
 - press `S` to sync the current table to the keyboard;
 - press `H` to enter a custom hex brush;
+- press `L` for the live animation menu;
 - press `W` or `O` to fill white/off;
 - press `A` for animation menu;
 - press `M` for music/daemon menu;
@@ -115,6 +119,20 @@ The music menu can select `type1` or `type2`, toggle lyrics overlay, switch
 between random and fixed colors, set the fixed color, start/stop the daemon, and
 toggle autostart. If the daemon is running, changing music settings in the TUI
 updates its config live. Closing the TUI does not stop the daemon.
+
+## Live Animation
+
+Run a no-refresh live animation directly:
+
+```bash
+sudo ./bin/ak820ctl live-animation cosmic-rift
+sudo ./bin/ak820ctl live-animation aurora-storm --fps 45
+sudo ./bin/ak820ctl live-animation neon-comets --brightness 0.85
+```
+
+These modes use the same `0x12` audio-stream RGB path as the music visualizer,
+so they update live without the full custom-RGB refresh blink. In the studio TUI,
+press `L` to open the Live Animation section and choose an effect.
 
 ## Shortcut Help
 
