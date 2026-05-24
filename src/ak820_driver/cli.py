@@ -244,6 +244,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     music_parser.add_argument("--dry-run", action="store_true", help="read audio and print levels without sending")
 
+    daemon_parser = subparsers.add_parser("daemon", help="run or control the background lighting driver")
+    daemon_parser.add_argument("action", choices=["start", "run", "stop", "status"])
+    daemon_parser.add_argument("--style", choices=["type1", "type2", "type1text"], default="type1")
+    daemon_parser.add_argument("--lyrics-overlay", action="store_true", help="overlay Spotify lyrics letters")
+    daemon_parser.add_argument("--color-mode", choices=["random", "fixed"], default="random")
+    daemon_parser.add_argument("--color", type=_color, default=Rgb(255, 0, 0), help="fixed color for --color-mode fixed")
+    daemon_parser.add_argument("--gain", type=float, default=3.0)
+    daemon_parser.add_argument("--fps", type=float, default=90.0)
+    daemon_parser.add_argument("--source", help="PulseAudio/PipeWire source; defaults to current sink monitor")
+
     return parser
 
 
@@ -678,6 +688,44 @@ def _music_reactive(args: argparse.Namespace) -> int:
     return 0
 
 
+def _daemon(args: argparse.Namespace) -> int:
+    from .background import DaemonConfig, daemon_status, read_config, run_daemon, start_daemon, stop_daemon, write_config
+
+    if args.action == "run":
+        return run_daemon(hidraw=args.hidraw, transport=args.transport)
+    if args.action == "stop":
+        stopped = stop_daemon()
+        print("daemon stopped" if stopped else "daemon is not running")
+        return 0
+    if args.action == "status":
+        status = daemon_status()
+        config = read_config()
+        state = "running" if status["running"] else "stopped"
+        print(f"daemon {state} pid={status['pid'] or '-'}")
+        print(f"config={status['config']}")
+        print(f"log={status['log']}")
+        print(
+            f"style={config.style} lyrics={'on' if config.lyrics_overlay else 'off'} colors={config.color_mode} color=#{config.fixed_color.red:02x}{config.fixed_color.green:02x}{config.fixed_color.blue:02x}",
+        )
+        return 0
+
+    lyrics_overlay = args.lyrics_overlay or args.style == "type1text"
+    style = "type1" if args.style == "type1text" else args.style
+    config = DaemonConfig(
+        style=style,
+        lyrics_overlay=lyrics_overlay,
+        color_mode=args.color_mode,
+        fixed_color=args.color,
+        gain=args.gain,
+        fps=args.fps,
+        source=args.source,
+    )
+    pid, started = start_daemon(config, hidraw=args.hidraw, transport=args.transport)
+    write_config(config)
+    print(("daemon started" if started else "daemon updated") + f" pid={pid or '-'}")
+    return 0
+
+
 def _level_color(level: float) -> Rgb:
     hue = 0.66 - max(0.0, min(1.0, level)) * 0.66
     red, green, blue = colorsys.hsv_to_rgb(hue, 1.0, max(0.08, min(1.0, level)))
@@ -1048,6 +1096,8 @@ def main(argv: list[str] | None = None) -> int:
             return _animate(args)
         if args.command == "music-reactive":
             return _music_reactive(args)
+        if args.command == "daemon":
+            return _daemon(args)
     except KeyboardInterrupt:
         print("", file=sys.stderr)
         return 130

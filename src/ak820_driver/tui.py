@@ -5,6 +5,7 @@ import time
 
 from .animations import ANIMATION_NAMES, HARDWARE_ANIMATIONS, animation_frame
 from .audio import AudioCaptureError, PulseAudioLevelSource, default_monitor_source
+from .background import DaemonConfig, daemon_status, read_config, start_daemon, stop_daemon, write_config
 from .controller import AK820Controller
 from .cli import _music_driver_style_frame, _music_status_line, _overlay_text_word
 from .keymap import INDEX_TO_KEY, key_index
@@ -53,6 +54,8 @@ def _prompt(stdscr: curses.window, prompt: str) -> str:
 
 class KeyboardStudio:
     def __init__(self, hidraw: str | None, transport: str, base: str) -> None:
+        self.hidraw = hidraw
+        self.transport = transport
         self.controller = AK820Controller(hidraw, transport=transport)
         self.boxes = layout_boxes()
         self.table = _base_table(base)
@@ -63,10 +66,11 @@ class KeyboardStudio:
                 self.colors[index] = base_color
         self.selected = self.boxes[0].index
         self.brush = Rgb(255, 0, 0)
-        self.music_style = "type1"
-        self.music_lyrics_overlay = False
-        self.music_color_mode = "random"
-        self.music_fixed_color = self.brush
+        music_config = read_config()
+        self.music_style = music_config.style
+        self.music_lyrics_overlay = music_config.lyrics_overlay
+        self.music_color_mode = music_config.color_mode
+        self.music_fixed_color = music_config.fixed_color
         self.status = "Ready"
         self.palette_hits: list[tuple[int, int, int, str, Rgb]] = []
 
@@ -330,10 +334,13 @@ class KeyboardStudio:
             self.status = "Music cancelled"
             return
         if choice == "run":
-            self._run_music_live(stdscr)
+            self._start_music_daemon()
+        elif choice == "stop":
+            stopped = stop_daemon()
+            self.status = "Music daemon stopped" if stopped else "Music daemon is not running"
 
     def _choose_music_mode(self, stdscr: curses.window) -> str | None:
-        items = ["type1", "type2", "lyrics", "color", "fixed color", "run", "cancel"]
+        items = ["type1", "type2", "lyrics", "color", "fixed color", "run", "stop", "cancel"]
         selected = 0
         stdscr.timeout(-1)
         while True:
@@ -385,21 +392,49 @@ class KeyboardStudio:
                 if choice == "type1":
                     self.music_style = "type1"
                     self.status = "Music style type1"
+                    self._update_running_music_daemon()
                 elif choice == "type2":
                     self.music_style = "type2"
                     self.status = "Music style type2"
+                    self._update_running_music_daemon()
                 elif choice == "lyrics":
                     self.music_lyrics_overlay = not self.music_lyrics_overlay
                     self.status = f"Lyrics {'on' if self.music_lyrics_overlay else 'off'}"
+                    self._update_running_music_daemon()
                 elif choice == "color":
                     self.music_color_mode = "fixed" if self.music_color_mode == "random" else "random"
                     self.status = f"Colors {self.music_color_mode}"
+                    self._update_running_music_daemon()
                 elif choice == "fixed color":
                     if self._set_music_fixed_color(stdscr):
                         self.music_color_mode = "fixed"
+                        self._update_running_music_daemon()
                 elif choice == "run":
                     stdscr.timeout(100)
                     return "run"
+                elif choice == "stop":
+                    stdscr.timeout(100)
+                    return "stop"
+
+    def _start_music_daemon(self) -> None:
+        config = self._music_daemon_config()
+        pid, started = start_daemon(config, hidraw=self.hidraw, transport=self.transport)
+        state = "started" if started else "updated"
+        status = daemon_status()
+        self.status = f"Music daemon {state} pid={pid or '-'} log={status['log']}"
+
+    def _update_running_music_daemon(self) -> None:
+        if daemon_status()["running"]:
+            write_config(self._music_daemon_config())
+            self.status += " | daemon updated"
+
+    def _music_daemon_config(self) -> DaemonConfig:
+        return DaemonConfig(
+            style=self.music_style,
+            lyrics_overlay=self.music_lyrics_overlay,
+            color_mode=self.music_color_mode,
+            fixed_color=self.music_fixed_color,
+        )
 
     def _set_music_fixed_color(self, stdscr: curses.window) -> bool:
         value = _prompt(stdscr, "Music fixed color #rrggbb: ")

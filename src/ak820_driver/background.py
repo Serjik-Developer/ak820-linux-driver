@@ -1,0 +1,349 @@
+from __future__ import annotations
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from .audio import PulseAudioLevelSource, default_monitor_source
+from .controller import AK820Controller
+from .lyrics import SpotifyLyricsTracker
+from .protocol import Rgb, parse_rgb
+
+
+@dataclass(frozen=True)
+class DaemonConfig:
+    style: str = "type1"
+    lyrics_overlay: bool = False
+    color_mode: str = "random"
+    fixed_color: Rgb = Rgb(255, 0, 0)
+    gain: float = 3.0
+    fps: float = 90.0
+    source: str | None = None
+
+
+def runtime_dir() -> Path:
+    uid_text = os.environ.get("SUDO_UID") or str(os.getuid())
+    try:
+        uid = int(uid_text)
+    except ValueError:
+        uid = os.getuid()
+
+    run_user = Path(f"/run/user/{uid}")
+    xdg_runtime = os.environ.get("XDG_RUNTIME_DIR") if "SUDO_UID" not in os.environ else None
+    if xdg_runtime:
+        base = Path(xdg_runtime)
+    else:
+        base = run_user if run_user.exists() else Path("/tmp") / f"ak820-{uid}"
+
+    path = base / "ak820-driver"
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        path = Path("/tmp") / f"ak820-{uid}" / "ak820-driver"
+        path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def config_path() -> Path:
+    return runtime_dir() / "config.json"
+
+
+def pid_path() -> Path:
+    return runtime_dir() / "daemon.pid"
+
+
+def log_path() -> Path:
+    return runtime_dir() / "daemon.log"
+
+
+def _rgb_to_hex(color: Rgb) -> str:
+    return f"#{color.red:02x}{color.green:02x}{color.blue:02x}"
+
+
+def config_to_dict(config: DaemonConfig) -> dict[str, object]:
+    return {
+        "style": config.style,
+        "lyrics_overlay": config.lyrics_overlay,
+        "color_mode": config.color_mode,
+        "fixed_color": _rgb_to_hex(config.fixed_color),
+        "gain": config.gain,
+        "fps": config.fps,
+        "source": config.source,
+    }
+
+
+def config_from_dict(data: dict[str, object]) -> DaemonConfig:
+    style = str(data.get("style") or "type1")
+    if style == "type1text":
+        style = "type1"
+        lyrics_overlay = True
+    else:
+        lyrics_overlay = bool(data.get("lyrics_overlay", False))
+    if style not in {"type1", "type2"}:
+        style = "type1"
+
+    color_mode = str(data.get("color_mode") or "random")
+    if color_mode not in {"random", "fixed"}:
+        color_mode = "random"
+
+    fixed_color_value = str(data.get("fixed_color") or "#ff0000")
+    try:
+        fixed_color = parse_rgb(fixed_color_value)
+    except ValueError:
+        fixed_color = Rgb(255, 0, 0)
+
+    try:
+        gain = float(data.get("gain", 3.0))
+    except (TypeError, ValueError):
+        gain = 3.0
+    try:
+        fps = float(data.get("fps", 90.0))
+    except (TypeError, ValueError):
+        fps = 90.0
+
+    source_value = data.get("source")
+    source = str(source_value) if source_value else None
+    return DaemonConfig(
+        style=style,
+        lyrics_overlay=lyrics_overlay,
+        color_mode=color_mode,
+        fixed_color=fixed_color,
+        gain=max(0.1, min(20.0, gain)),
+        fps=max(1.0, min(180.0, fps)),
+        source=source,
+    )
+
+
+def read_config() -> DaemonConfig:
+    path = config_path()
+    if not path.exists():
+        return DaemonConfig()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return DaemonConfig()
+    if not isinstance(data, dict):
+        return DaemonConfig()
+    return config_from_dict(data)
+
+
+def write_config(config: DaemonConfig) -> Path:
+    path = config_path()
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(config_to_dict(config), ensure_ascii=True, indent=2), encoding="utf-8")
+    tmp.replace(path)
+    return path
+
+
+def read_pid() -> int | None:
+    try:
+        return int(pid_path().read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+
+
+def is_process_running(pid: int | None) -> bool:
+    if not pid:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def is_daemon_running(pid: int | None) -> bool:
+    if not is_process_running(pid):
+        return False
+    assert pid is not None
+    try:
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    except OSError:
+        return True
+    parts = {part.decode(errors="ignore") for part in cmdline if part}
+    return "daemon" in parts and "run" in parts and any(part.endswith("ak820ctl") for part in parts)
+
+
+def daemon_status() -> dict[str, object]:
+    pid = read_pid()
+    return {
+        "running": is_daemon_running(pid),
+        "pid": pid,
+        "config": config_path(),
+        "log": log_path(),
+        "runtime": runtime_dir(),
+    }
+
+
+def start_daemon(config: DaemonConfig, hidraw: str | None = None, transport: str = "auto") -> tuple[int | None, bool]:
+    write_config(config)
+    pid = read_pid()
+    if is_daemon_running(pid):
+        return pid, False
+
+    root = Path(__file__).resolve().parents[2]
+    executable = root / "bin" / "ak820ctl"
+    argv = [sys.executable, str(executable)]
+    if hidraw:
+        argv.extend(["--hidraw", hidraw])
+    if transport != "auto":
+        argv.extend(["--transport", transport])
+    argv.extend(["daemon", "run"])
+
+    with log_path().open("ab") as log_file:
+        process = subprocess.Popen(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=log_file,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+            close_fds=True,
+        )
+    pid_path().write_text(str(process.pid), encoding="utf-8")
+    return process.pid, True
+
+
+def stop_daemon(timeout: float = 2.0) -> bool:
+    pid = read_pid()
+    if not is_daemon_running(pid):
+        return False
+    assert pid is not None
+    os.kill(pid, signal.SIGTERM)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not is_process_running(pid):
+            return True
+        time.sleep(0.05)
+    return not is_process_running(pid)
+
+
+def run_daemon(hidraw: str | None = None, transport: str = "auto") -> int:
+    from .cli import _music_driver_style_frame, _music_status_line, _overlay_text_word
+
+    pid_path().write_text(str(os.getpid()), encoding="utf-8")
+    if not config_path().exists():
+        write_config(DaemonConfig())
+
+    running = True
+
+    def _stop(_signum, _frame) -> None:
+        nonlocal running
+        running = False
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+
+    controller = AK820Controller(hidraw, transport=transport)
+    current = read_config()
+    source = current.source or default_monitor_source()
+    chunk_ms = max(5, round(1000 / current.fps))
+    type_state = [0.0, 0.0, 0.0]
+    type_peak = [0.0, 0.0, 0.0]
+    type_radius = 0.0
+    lyrics = SpotifyLyricsTracker() if current.lyrics_overlay else None
+    audio_stream_started = False
+    frame = 0
+    last_status = 0.0
+    last_config_mtime = 0.0
+
+    print(f"daemon started pid={os.getpid()} config={config_path()}", flush=True)
+    try:
+        with PulseAudioLevelSource(source=source, chunk_ms=chunk_ms) as audio:
+            for bands in audio.bands():
+                if not running:
+                    break
+
+                try:
+                    mtime = config_path().stat().st_mtime
+                except OSError:
+                    mtime = 0.0
+                if mtime != last_config_mtime:
+                    previous = current
+                    current = read_config()
+                    if current.style != previous.style:
+                        type_state = [0.0, 0.0, 0.0]
+                        type_peak = [0.0, 0.0, 0.0]
+                        type_radius = 0.0
+                    if current.lyrics_overlay != previous.lyrics_overlay:
+                        lyrics = SpotifyLyricsTracker() if current.lyrics_overlay else None
+                    last_config_mtime = mtime
+
+                values = [bands.bass * current.gain, bands.mid * current.gain, bands.high * current.gain]
+                type1_like = current.style == "type1"
+                silent_type1 = type1_like and max(values) < 0.015
+                for index, value in enumerate(values):
+                    scale = 0.38 if type1_like else 1.0
+                    value = max(0.0, min(1.0, value * scale))
+                    if silent_type1:
+                        type_state[index] = 0.0
+                    elif value >= type_state[index]:
+                        type_state[index] = value
+                    else:
+                        release = 0.42 if type1_like else 0.78
+                        type_state[index] = type_state[index] * release + value * (1.0 - release)
+                    peak_decay = 0.70 if type1_like else 0.93
+                    type_peak[index] = 0.0 if silent_type1 else max(type_state[index], type_peak[index] * peak_decay)
+
+                if type1_like:
+                    target_radius = _daemon_type1_target_radius(type_state)
+                    if silent_type1:
+                        type_radius = 0.0
+                    elif target_radius > type_radius:
+                        type_radius = min(target_radius, type_radius + 0.056)
+                    else:
+                        type_radius = max(target_radius, type_radius - 0.016)
+                else:
+                    type_radius = max(type_state)
+
+                table, _ = _music_driver_style_frame(
+                    current.style,
+                    type_state,
+                    type_peak,
+                    frame,
+                    type_radius,
+                    color_mode=current.color_mode,
+                    fixed_color=current.fixed_color,
+                )
+                active_word = None
+                lyrics_error = None
+                if lyrics is not None:
+                    active_word, lyrics_error = lyrics.update()
+                    if active_word:
+                        table = _overlay_text_word(table, active_word)
+
+                if not audio_stream_started:
+                    result = controller.set_audio_stream(table)
+                    audio_stream_started = True
+                else:
+                    result = controller.update_audio_stream(table)
+
+                now = time.monotonic()
+                if now - last_status >= 2.0:
+                    print(_music_status_line(type_state, result.device, active_word, lyrics_error), flush=True)
+                    last_status = now
+                frame += 1
+    finally:
+        try:
+            if read_pid() == os.getpid():
+                pid_path().unlink()
+        except OSError:
+            pass
+        print("daemon stopped", flush=True)
+    return 0
+
+
+def _daemon_type1_target_radius(values: list[float]) -> float:
+    weighted = values[0] * 0.52 + values[1] * 0.28 + values[2] * 0.20
+    punch = max(values)
+    level = max(weighted, punch * 0.82) + max(0.0, punch - 0.45) * 0.18
+    if level < 0.035:
+        return 0.0
+    normalized = max(0.0, min(1.0, (level - 0.035) / 0.965))
+    return min(1.0, 0.36 + normalized ** 1.25 * 0.64)
