@@ -151,9 +151,9 @@ sudo ./bin/ak820ctl game snake --fps 9
 ```
 
 Use the arrow keys to move. The snake wraps across the physical keyboard rows,
-red/orange is food, green is the snake, and the function row shows score. Press
-Esc to stop. In the studio TUI, press `G`, choose Snake, then use the same arrow
-controls; `r` restarts the game.
+red/orange is food, and the rest of the keyboard stays dark so the bright green
+snake is easy to see. Press Esc to stop. In the studio TUI, press `G`, choose
+Snake, then use the same arrow controls; `r` restarts the game.
 
 ## Shortcut Help
 

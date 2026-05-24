@@ -116,11 +116,6 @@ class SnakeGame:
 
     def frame(self, tick: int) -> bytes:
         frame = bytearray(AUDIOMODE_CUSTOM_RGB_BYTES)
-        for cell in self.board.cells:
-            _set_index(frame, cell.index, Rgb(0, 5, 8))
-
-        _draw_direction_hints(frame, self.direction)
-        _draw_score(frame, self.score)
 
         food_pulse = 0.62 + 0.38 * ((math.sin(tick * 0.35) + 1.0) / 2.0)
         _set_index(frame, self.food, _scale(Rgb(255, 45, 0), food_pulse))
@@ -131,10 +126,10 @@ class SnakeGame:
             if crashed:
                 color = Rgb(255, 0, 20) if tick % 2 == 0 else Rgb(120, 0, 0)
             elif pos == 0:
-                color = Rgb(120, 255, 80)
+                color = Rgb(180, 255, 40)
             else:
-                scale = 0.32 + 0.58 * (1.0 - pos / max(1, length))
-                color = _scale(Rgb(0, 220, 95), scale)
+                scale = 0.58 + 0.38 * (1.0 - pos / max(1, length))
+                color = _scale(Rgb(0, 255, 70), scale)
             _set_index(frame, index, color)
 
         return bytes(frame)
