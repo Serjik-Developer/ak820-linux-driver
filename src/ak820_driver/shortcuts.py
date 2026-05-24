@@ -185,7 +185,7 @@ def run_shortcut_help(
                 return 0
             signature = _state_signature(state)
             now = time.monotonic()
-            should_refresh = last_frame is not None and bool(state.pressed_keys) and now - last_refresh >= refresh_interval
+            should_refresh = last_frame is not None and now - last_refresh >= refresh_interval
             if signature != previous_signature:
                 previous_signature = signature
                 last_frame = shortcut_frame(state, idle_color, held_color, candidate_color, match_color)
