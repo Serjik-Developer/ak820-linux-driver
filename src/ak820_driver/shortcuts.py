@@ -18,6 +18,7 @@ from .keymap import INDEX_TO_KEY, KEY_TO_INDEX, key_index
 from .protocol import AUDIOMODE_CUSTOM_RGB_BYTES, Rgb, parse_rgb
 
 
+DEFAULT_IDLE_COLOR = Rgb(8, 10, 18)
 TRIGGER_KEYS = {"ctrl", "alt", "shift", "win", "fn", "caps-lock"}
 GLOBAL_CONTEXTS = {"global", "system", "common"}
 BROWSER_APPS = {"firefox", "chrome", "chromium", "brave", "vivaldi", "browser"}
@@ -129,7 +130,7 @@ def run_shortcut_help(
     include_builtins: bool = True,
     list_only: bool = False,
     dry_run: bool = False,
-    idle_color: Rgb = Rgb(0, 0, 0),
+    idle_color: Rgb = DEFAULT_IDLE_COLOR,
     held_color: Rgb = Rgb(0, 150, 255),
     candidate_color: Rgb = Rgb(255, 180, 0),
     match_color: Rgb = Rgb(0, 255, 120),

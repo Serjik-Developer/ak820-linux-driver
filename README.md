@@ -127,8 +127,10 @@ sudo ./bin/ak820ctl shortcut-help
 While the mode is running, hold a main shortcut key such as Ctrl, Alt, Shift,
 Win, Fn, or Caps. The keyboard keeps refreshing possible next keys in amber
 while the key is held, held keys in blue, and a fully matched shortcut in green.
-If you hold a second key, the list narrows to shortcuts that contain the exact
-held key set.
+Unselected keys stay on a dim blue-black background so the whole layout remains
+visible; use `--idle-color '#000000'` if you want the old dark background. If
+you hold a second key, the list narrows to shortcuts that contain the exact held
+key set.
 
 Press Esc by itself to stop the helper. Terminal Ctrl+C is ignored by default so
 you can inspect Ctrl+C as a real shortcut; use `--allow-ctrl-c-stop` to restore

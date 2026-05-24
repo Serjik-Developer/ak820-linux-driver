@@ -195,7 +195,12 @@ def build_parser() -> argparse.ArgumentParser:
     shortcut_parser.add_argument("--dry-run", action="store_true", help="read keys and print suggestions without lighting")
     shortcut_parser.add_argument("--no-system", action="store_true", help="do not import GNOME/gsettings shortcuts")
     shortcut_parser.add_argument("--no-builtins", action="store_true", help="do not include built-in common/app shortcuts")
-    shortcut_parser.add_argument("--idle-color", type=_color, default=Rgb(0, 0, 0), help="base color while helper is active")
+    shortcut_parser.add_argument(
+        "--idle-color",
+        type=_color,
+        default=Rgb(8, 10, 18),
+        help="base color while helper is active; use '#000000' for no background",
+    )
     shortcut_parser.add_argument("--held-color", type=_color, default=Rgb(0, 150, 255), help="color for held keys")
     shortcut_parser.add_argument("--candidate-color", type=_color, default=Rgb(255, 180, 0), help="color for possible next keys")
     shortcut_parser.add_argument("--match-color", type=_color, default=Rgb(0, 255, 120), help="color for matched shortcut keys")
