@@ -24,8 +24,8 @@ class AudioBands:
 
 
 def _sudo_user_ids() -> tuple[int, int] | None:
-    uid = os.environ.get("SUDO_UID")
-    gid = os.environ.get("SUDO_GID")
+    uid = os.environ.get("SUDO_UID") or os.environ.get("AK820_USER_UID")
+    gid = os.environ.get("SUDO_GID") or os.environ.get("AK820_USER_GID")
     if uid is None or gid is None:
         return None
     try:

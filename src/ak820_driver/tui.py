@@ -5,7 +5,7 @@ import time
 
 from .animations import ANIMATION_NAMES, HARDWARE_ANIMATIONS, animation_frame
 from .audio import AudioCaptureError, PulseAudioLevelSource, default_monitor_source
-from .background import DaemonConfig, daemon_status, read_config, start_daemon, stop_daemon, write_config
+from .background import DaemonConfig, daemon_status, install_autostart, read_config, start_daemon, stop_daemon, uninstall_autostart, write_config
 from .controller import AK820Controller
 from .cli import _music_driver_style_frame, _music_status_line, _overlay_text_word
 from .keymap import INDEX_TO_KEY, key_index
@@ -340,7 +340,7 @@ class KeyboardStudio:
             self.status = "Music daemon stopped" if stopped else "Music daemon is not running"
 
     def _choose_music_mode(self, stdscr: curses.window) -> str | None:
-        items = ["type1", "type2", "lyrics", "color", "fixed color", "run", "stop", "cancel"]
+        items = ["type1", "type2", "lyrics", "color", "fixed color", "run", "stop", "autostart", "cancel"]
         selected = 0
         stdscr.timeout(-1)
         while True:
@@ -356,6 +356,7 @@ class KeyboardStudio:
                 f"lyrics: {'on' if self.music_lyrics_overlay else 'off'}",
                 f"colors: {self.music_color_mode}",
                 f"fixed: {_to_hex(self.music_fixed_color)}",
+                f"autostart: {'on' if daemon_status()['autostart'] else 'off'}",
             ]
             for row, line in enumerate(lines, start=1):
                 stdscr.addstr(start_y + row, start_x + 2, line[: box_width - 4], curses.A_DIM)
@@ -371,6 +372,8 @@ class KeyboardStudio:
                     label = f"colors: {self.music_color_mode}"
                 elif name == "fixed color":
                     label = f"fixed: {_to_hex(self.music_fixed_color)}"
+                elif name == "autostart":
+                    label = f"autostart: {'on' if daemon_status()['autostart'] else 'off'}"
                 else:
                     label = name
                 attr = curses.A_REVERSE | curses.A_BOLD if index == selected else curses.A_NORMAL
@@ -415,6 +418,8 @@ class KeyboardStudio:
                 elif choice == "stop":
                     stdscr.timeout(100)
                     return "stop"
+                elif choice == "autostart":
+                    self._toggle_autostart()
 
     def _start_music_daemon(self) -> None:
         config = self._music_daemon_config()
@@ -427,6 +432,17 @@ class KeyboardStudio:
         if daemon_status()["running"]:
             write_config(self._music_daemon_config())
             self.status += " | daemon updated"
+
+    def _toggle_autostart(self) -> None:
+        try:
+            if daemon_status()["autostart"]:
+                removed = uninstall_autostart()
+                self.status = "Autostart removed" if removed else "Autostart was not installed"
+            else:
+                path = install_autostart(self._music_daemon_config(), hidraw=self.hidraw, transport=self.transport)
+                self.status = f"Autostart installed {path}"
+        except Exception as exc:
+            self.status = f"Autostart failed: {exc}"
 
     def _music_daemon_config(self) -> DaemonConfig:
         return DaemonConfig(

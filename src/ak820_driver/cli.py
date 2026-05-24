@@ -245,13 +245,13 @@ def build_parser() -> argparse.ArgumentParser:
     music_parser.add_argument("--dry-run", action="store_true", help="read audio and print levels without sending")
 
     daemon_parser = subparsers.add_parser("daemon", help="run or control the background lighting driver")
-    daemon_parser.add_argument("action", choices=["start", "run", "stop", "status"])
-    daemon_parser.add_argument("--style", choices=["type1", "type2", "type1text"], default="type1")
+    daemon_parser.add_argument("action", choices=["start", "run", "stop", "status", "install-autostart", "uninstall-autostart"])
+    daemon_parser.add_argument("--style", choices=["type1", "type2", "type1text"])
     daemon_parser.add_argument("--lyrics-overlay", action="store_true", help="overlay Spotify lyrics letters")
-    daemon_parser.add_argument("--color-mode", choices=["random", "fixed"], default="random")
-    daemon_parser.add_argument("--color", type=_color, default=Rgb(255, 0, 0), help="fixed color for --color-mode fixed")
-    daemon_parser.add_argument("--gain", type=float, default=3.0)
-    daemon_parser.add_argument("--fps", type=float, default=90.0)
+    daemon_parser.add_argument("--color-mode", choices=["random", "fixed"])
+    daemon_parser.add_argument("--color", type=_color, help="fixed color for --color-mode fixed")
+    daemon_parser.add_argument("--gain", type=float)
+    daemon_parser.add_argument("--fps", type=float)
     daemon_parser.add_argument("--source", help="PulseAudio/PipeWire source; defaults to current sink monitor")
 
     return parser
@@ -689,7 +689,17 @@ def _music_reactive(args: argparse.Namespace) -> int:
 
 
 def _daemon(args: argparse.Namespace) -> int:
-    from .background import DaemonConfig, daemon_status, read_config, run_daemon, start_daemon, stop_daemon, write_config
+    from .background import (
+        DaemonConfig,
+        daemon_status,
+        install_autostart,
+        read_config,
+        run_daemon,
+        start_daemon,
+        stop_daemon,
+        uninstall_autostart,
+        write_config,
+    )
 
     if args.action == "run":
         return run_daemon(hidraw=args.hidraw, transport=args.transport)
@@ -701,7 +711,9 @@ def _daemon(args: argparse.Namespace) -> int:
         status = daemon_status()
         config = read_config()
         state = "running" if status["running"] else "stopped"
-        print(f"daemon {state} pid={status['pid'] or '-'}")
+        pid_text = status["pid"] if status["running"] else "-"
+        print(f"daemon {state} pid={pid_text}")
+        print(f"autostart={'installed' if status['autostart'] else 'not-installed'} service={status['service']}")
         print(f"config={status['config']}")
         print(f"log={status['log']}")
         print(
@@ -709,17 +721,28 @@ def _daemon(args: argparse.Namespace) -> int:
         )
         return 0
 
-    lyrics_overlay = args.lyrics_overlay or args.style == "type1text"
-    style = "type1" if args.style == "type1text" else args.style
+    previous_config = read_config()
+    requested_style = args.style or previous_config.style
+    lyrics_overlay = previous_config.lyrics_overlay or args.lyrics_overlay or requested_style == "type1text"
+    style = "type1" if requested_style == "type1text" else requested_style
     config = DaemonConfig(
         style=style,
         lyrics_overlay=lyrics_overlay,
-        color_mode=args.color_mode,
-        fixed_color=args.color,
-        gain=args.gain,
-        fps=args.fps,
-        source=args.source,
+        color_mode=args.color_mode or previous_config.color_mode,
+        fixed_color=args.color or previous_config.fixed_color,
+        gain=args.gain if args.gain is not None else previous_config.gain,
+        fps=args.fps if args.fps is not None else previous_config.fps,
+        source=args.source if args.source is not None else previous_config.source,
     )
+    if args.action == "install-autostart":
+        path = install_autostart(config, hidraw=args.hidraw, transport=args.transport)
+        print(f"autostart installed {path}")
+        return 0
+    if args.action == "uninstall-autostart":
+        removed = uninstall_autostart()
+        print("autostart uninstalled" if removed else "autostart was not installed")
+        return 0
+
     pid, started = start_daemon(config, hidraw=args.hidraw, transport=args.transport)
     write_config(config)
     print(("daemon started" if started else "daemon updated") + f" pid={pid or '-'}")

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import pwd
 import signal
 import subprocess
 import sys
@@ -9,8 +10,9 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from .audio import PulseAudioLevelSource, default_monitor_source
+from .audio import AudioCaptureError, PulseAudioLevelSource, default_monitor_source
 from .controller import AK820Controller
+from .hidraw import HidrawError
 from .lyrics import SpotifyLyricsTracker
 from .protocol import Rgb, parse_rgb
 
@@ -26,20 +28,31 @@ class DaemonConfig:
     source: str | None = None
 
 
-def runtime_dir() -> Path:
-    uid_text = os.environ.get("SUDO_UID") or str(os.getuid())
+def target_user_ids() -> tuple[int, int]:
+    uid_text = os.environ.get("SUDO_UID") or os.environ.get("AK820_USER_UID") or str(os.getuid())
+    gid_text = os.environ.get("SUDO_GID") or os.environ.get("AK820_USER_GID")
     try:
         uid = int(uid_text)
     except ValueError:
         uid = os.getuid()
+    try:
+        gid = int(gid_text) if gid_text is not None else pwd.getpwuid(uid).pw_gid
+    except (KeyError, ValueError):
+        gid = os.getgid()
+    return uid, gid
 
-    run_user = Path(f"/run/user/{uid}")
-    xdg_runtime = os.environ.get("XDG_RUNTIME_DIR") if "SUDO_UID" not in os.environ else None
-    if xdg_runtime:
-        base = Path(xdg_runtime)
-    else:
-        base = run_user if run_user.exists() else Path("/tmp") / f"ak820-{uid}"
 
+def target_user_home() -> Path:
+    uid, _ = target_user_ids()
+    try:
+        return Path(pwd.getpwuid(uid).pw_dir)
+    except KeyError:
+        return Path.home()
+
+
+def runtime_dir() -> Path:
+    uid, _ = target_user_ids()
+    base = Path(os.environ.get("AK820_RUNTIME_DIR", Path("/tmp") / f"ak820-{uid}"))
     path = base / "ak820-driver"
     try:
         path.mkdir(parents=True, exist_ok=True)
@@ -49,8 +62,15 @@ def runtime_dir() -> Path:
     return path
 
 
+def state_dir() -> Path:
+    path = target_user_home() / ".config" / "ak820-driver"
+    path.mkdir(parents=True, exist_ok=True)
+    _chown_target(path)
+    return path
+
+
 def config_path() -> Path:
-    return runtime_dir() / "config.json"
+    return state_dir() / "config.json"
 
 
 def pid_path() -> Path:
@@ -59,6 +79,20 @@ def pid_path() -> Path:
 
 def log_path() -> Path:
     return runtime_dir() / "daemon.log"
+
+
+def service_path() -> Path:
+    return Path("/etc/systemd/system/ak820-driver.service")
+
+
+def _chown_target(path: Path) -> None:
+    if os.geteuid() != 0:
+        return
+    uid, gid = target_user_ids()
+    try:
+        os.chown(path, uid, gid)
+    except OSError:
+        pass
 
 
 def _rgb_to_hex(color: Rgb) -> str:
@@ -136,7 +170,9 @@ def write_config(config: DaemonConfig) -> Path:
     path = config_path()
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(config_to_dict(config), ensure_ascii=True, indent=2), encoding="utf-8")
+    _chown_target(tmp)
     tmp.replace(path)
+    _chown_target(path)
     return path
 
 
@@ -179,7 +215,65 @@ def daemon_status() -> dict[str, object]:
         "config": config_path(),
         "log": log_path(),
         "runtime": runtime_dir(),
+        "service": service_path(),
+        "autostart": service_path().exists(),
     }
+
+
+def install_autostart(config: DaemonConfig, hidraw: str | None = None, transport: str = "auto") -> Path:
+    if os.geteuid() != 0:
+        raise PermissionError("autostart install needs root; run with sudo")
+    write_config(config)
+    uid, gid = target_user_ids()
+    root = Path(__file__).resolve().parents[2]
+    executable = root / "bin" / "ak820ctl"
+    argv = [sys.executable, str(executable)]
+    if hidraw:
+        argv.extend(["--hidraw", hidraw])
+    if transport != "auto":
+        argv.extend(["--transport", transport])
+    argv.extend(["daemon", "run"])
+    exec_start = " ".join(_systemd_quote(part) for part in argv)
+    content = f"""[Unit]
+Description=AK820 background lighting daemon
+After=multi-user.target sound.target
+
+[Service]
+Type=simple
+WorkingDirectory={root}
+Environment=AK820_USER_UID={uid}
+Environment=AK820_USER_GID={gid}
+Environment=PYTHONUNBUFFERED=1
+ExecStart={exec_start}
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+"""
+    path = service_path()
+    path.write_text(content, encoding="utf-8")
+    subprocess.run(["systemctl", "daemon-reload"], check=True)
+    subprocess.run(["systemctl", "enable", "--now", path.name], check=True)
+    return path
+
+
+def uninstall_autostart() -> bool:
+    if os.geteuid() != 0:
+        raise PermissionError("autostart uninstall needs root; run with sudo")
+    path = service_path()
+    subprocess.run(["systemctl", "disable", "--now", path.name], check=False)
+    existed = path.exists()
+    if existed:
+        path.unlink()
+    subprocess.run(["systemctl", "daemon-reload"], check=True)
+    return existed
+
+
+def _systemd_quote(value: str) -> str:
+    if not value or any(char.isspace() or char in "'\\" for char in value):
+        return "'" + value.replace("'", "'\\''") + "'"
+    return value
 
 
 def start_daemon(config: DaemonConfig, hidraw: str | None = None, transport: str = "auto") -> tuple[int | None, bool]:
@@ -211,6 +305,8 @@ def start_daemon(config: DaemonConfig, hidraw: str | None = None, transport: str
 
 
 def stop_daemon(timeout: float = 2.0) -> bool:
+    if service_path().exists() and os.geteuid() == 0:
+        subprocess.run(["systemctl", "stop", service_path().name], check=False)
     pid = read_pid()
     if not is_daemon_running(pid):
         return False
@@ -225,8 +321,6 @@ def stop_daemon(timeout: float = 2.0) -> bool:
 
 
 def run_daemon(hidraw: str | None = None, transport: str = "auto") -> int:
-    from .cli import _music_driver_style_frame, _music_status_line, _overlay_text_word
-
     pid_path().write_text(str(os.getpid()), encoding="utf-8")
     if not config_path().exists():
         write_config(DaemonConfig())
@@ -241,6 +335,29 @@ def run_daemon(hidraw: str | None = None, transport: str = "auto") -> int:
     signal.signal(signal.SIGINT, _stop)
 
     controller = AK820Controller(hidraw, transport=transport)
+    print(f"daemon started pid={os.getpid()} config={config_path()}", flush=True)
+    try:
+        while running:
+            try:
+                _run_daemon_once(controller, lambda: running)
+            except (AudioCaptureError, HidrawError, OSError) as exc:
+                if not running:
+                    break
+                print(f"daemon waiting: {exc}", flush=True)
+                time.sleep(3.0)
+    finally:
+        try:
+            if read_pid() == os.getpid():
+                pid_path().unlink()
+        except OSError:
+            pass
+        print("daemon stopped", flush=True)
+    return 0
+
+
+def _run_daemon_once(controller: AK820Controller, should_run) -> None:
+    from .cli import _music_driver_style_frame, _music_status_line, _overlay_text_word
+
     current = read_config()
     source = current.source or default_monitor_source()
     chunk_ms = max(5, round(1000 / current.fps))
@@ -253,90 +370,80 @@ def run_daemon(hidraw: str | None = None, transport: str = "auto") -> int:
     last_status = 0.0
     last_config_mtime = 0.0
 
-    print(f"daemon started pid={os.getpid()} config={config_path()}", flush=True)
-    try:
-        with PulseAudioLevelSource(source=source, chunk_ms=chunk_ms) as audio:
-            for bands in audio.bands():
-                if not running:
-                    break
+    with PulseAudioLevelSource(source=source, chunk_ms=chunk_ms) as audio:
+        for bands in audio.bands():
+            if not should_run():
+                break
 
-                try:
-                    mtime = config_path().stat().st_mtime
-                except OSError:
-                    mtime = 0.0
-                if mtime != last_config_mtime:
-                    previous = current
-                    current = read_config()
-                    if current.style != previous.style:
-                        type_state = [0.0, 0.0, 0.0]
-                        type_peak = [0.0, 0.0, 0.0]
-                        type_radius = 0.0
-                    if current.lyrics_overlay != previous.lyrics_overlay:
-                        lyrics = SpotifyLyricsTracker() if current.lyrics_overlay else None
-                    last_config_mtime = mtime
+            try:
+                mtime = config_path().stat().st_mtime
+            except OSError:
+                mtime = 0.0
+            if mtime != last_config_mtime:
+                previous = current
+                current = read_config()
+                if current.style != previous.style:
+                    type_state = [0.0, 0.0, 0.0]
+                    type_peak = [0.0, 0.0, 0.0]
+                    type_radius = 0.0
+                if current.lyrics_overlay != previous.lyrics_overlay:
+                    lyrics = SpotifyLyricsTracker() if current.lyrics_overlay else None
+                last_config_mtime = mtime
 
-                values = [bands.bass * current.gain, bands.mid * current.gain, bands.high * current.gain]
-                type1_like = current.style == "type1"
-                silent_type1 = type1_like and max(values) < 0.015
-                for index, value in enumerate(values):
-                    scale = 0.38 if type1_like else 1.0
-                    value = max(0.0, min(1.0, value * scale))
-                    if silent_type1:
-                        type_state[index] = 0.0
-                    elif value >= type_state[index]:
-                        type_state[index] = value
-                    else:
-                        release = 0.42 if type1_like else 0.78
-                        type_state[index] = type_state[index] * release + value * (1.0 - release)
-                    peak_decay = 0.70 if type1_like else 0.93
-                    type_peak[index] = 0.0 if silent_type1 else max(type_state[index], type_peak[index] * peak_decay)
-
-                if type1_like:
-                    target_radius = _daemon_type1_target_radius(type_state)
-                    if silent_type1:
-                        type_radius = 0.0
-                    elif target_radius > type_radius:
-                        type_radius = min(target_radius, type_radius + 0.056)
-                    else:
-                        type_radius = max(target_radius, type_radius - 0.016)
+            values = [bands.bass * current.gain, bands.mid * current.gain, bands.high * current.gain]
+            type1_like = current.style == "type1"
+            silent_type1 = type1_like and max(values) < 0.015
+            for index, value in enumerate(values):
+                scale = 0.38 if type1_like else 1.0
+                value = max(0.0, min(1.0, value * scale))
+                if silent_type1:
+                    type_state[index] = 0.0
+                elif value >= type_state[index]:
+                    type_state[index] = value
                 else:
-                    type_radius = max(type_state)
+                    release = 0.42 if type1_like else 0.78
+                    type_state[index] = type_state[index] * release + value * (1.0 - release)
+                peak_decay = 0.70 if type1_like else 0.93
+                type_peak[index] = 0.0 if silent_type1 else max(type_state[index], type_peak[index] * peak_decay)
 
-                table, _ = _music_driver_style_frame(
-                    current.style,
-                    type_state,
-                    type_peak,
-                    frame,
-                    type_radius,
-                    color_mode=current.color_mode,
-                    fixed_color=current.fixed_color,
-                )
-                active_word = None
-                lyrics_error = None
-                if lyrics is not None:
-                    active_word, lyrics_error = lyrics.update()
-                    if active_word:
-                        table = _overlay_text_word(table, active_word)
-
-                if not audio_stream_started:
-                    result = controller.set_audio_stream(table)
-                    audio_stream_started = True
+            if type1_like:
+                target_radius = _daemon_type1_target_radius(type_state)
+                if silent_type1:
+                    type_radius = 0.0
+                elif target_radius > type_radius:
+                    type_radius = min(target_radius, type_radius + 0.056)
                 else:
-                    result = controller.update_audio_stream(table)
+                    type_radius = max(target_radius, type_radius - 0.016)
+            else:
+                type_radius = max(type_state)
 
-                now = time.monotonic()
-                if now - last_status >= 2.0:
-                    print(_music_status_line(type_state, result.device, active_word, lyrics_error), flush=True)
-                    last_status = now
-                frame += 1
-    finally:
-        try:
-            if read_pid() == os.getpid():
-                pid_path().unlink()
-        except OSError:
-            pass
-        print("daemon stopped", flush=True)
-    return 0
+            table, _ = _music_driver_style_frame(
+                current.style,
+                type_state,
+                type_peak,
+                frame,
+                type_radius,
+                color_mode=current.color_mode,
+                fixed_color=current.fixed_color,
+            )
+            active_word = None
+            lyrics_error = None
+            if lyrics is not None:
+                active_word, lyrics_error = lyrics.update()
+                if active_word:
+                    table = _overlay_text_word(table, active_word)
+
+            if not audio_stream_started:
+                result = controller.set_audio_stream(table)
+                audio_stream_started = True
+            else:
+                result = controller.update_audio_stream(table)
+
+            now = time.monotonic()
+            if now - last_status >= 2.0:
+                print(_music_status_line(type_state, result.device, active_word, lyrics_error), flush=True)
+                last_status = now
+            frame += 1
 
 
 def _daemon_type1_target_radius(values: list[float]) -> float:
