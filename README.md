@@ -73,6 +73,7 @@ sudo ./bin/ak820ctl paint-key esc '#ff0000' --base white
 sudo ./bin/ak820ctl scan-index --start 0 --end 20 --color '#00ff00'
 sudo ./bin/ak820ctl scan-keys --delay 2
 sudo ./bin/ak820ctl listen-keys --pressed --release
+sudo ./bin/ak820ctl shortcut-help
 
 sudo ./bin/ak820ctl studio
 sudo ./bin/ak820ctl animate wave
@@ -114,6 +115,55 @@ The music menu can select `type1` or `type2`, toggle lyrics overlay, switch
 between random and fixed colors, set the fixed color, start/stop the daemon, and
 toggle autostart. If the daemon is running, changing music settings in the TUI
 updates its config live. Closing the TUI does not stop the daemon.
+
+## Shortcut Help
+
+Run:
+
+```bash
+sudo ./bin/ak820ctl shortcut-help
+```
+
+While the mode is running, hold a main shortcut key such as Ctrl, Alt, Shift,
+Win, Fn, or Caps. The keyboard keeps refreshing possible next keys in amber
+while the key is held, held keys in blue, and a fully matched shortcut in green.
+If you hold a second key, the list narrows to shortcuts that contain the exact
+held key set.
+
+Press Esc by itself to stop the helper. Terminal Ctrl+C is ignored by default so
+you can inspect Ctrl+C as a real shortcut; use `--allow-ctrl-c-stop` to restore
+the usual terminal behavior.
+
+Useful commands:
+
+```bash
+./bin/ak820ctl shortcut-help --list --app all
+sudo ./bin/ak820ctl shortcut-help --app browser
+sudo ./bin/ak820ctl shortcut-help --app terminal --candidate-color '#ff00ff'
+sudo ./bin/ak820ctl shortcut-help --refresh-rate 30
+sudo ./bin/ak820ctl shortcut-help --dry-run
+```
+
+Shortcut sources:
+
+- built-in common, browser, terminal, editor, and system shortcuts;
+- GNOME `gsettings` keybindings when available;
+- optional custom JSON at `~/.config/ak820-driver/shortcuts.json`.
+
+Example custom profile:
+
+```json
+{
+  "shortcuts": [
+    {"combo": "ctrl+alt+h", "title": "My helper", "context": "system"},
+    {"combo": "ctrl+shift+k", "title": "My app action", "app": "browser"}
+  ]
+}
+```
+
+`--app auto` tries to detect the focused app with desktop tools such as
+`xdotool`. On Wayland this may be unavailable, so use `--app browser`,
+`--app terminal`, `--app code`, or `--app all` when you want a forced profile.
 
 ## Music-Reactive Lighting
 

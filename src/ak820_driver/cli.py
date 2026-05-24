@@ -187,6 +187,23 @@ def build_parser() -> argparse.ArgumentParser:
     listen_parser.add_argument("--pressed", action="store_true", help="print the currently pressed key set after every event")
     listen_parser.add_argument("--limit", type=int, help="stop after N printed events")
 
+    shortcut_parser = subparsers.add_parser("shortcut-help", help="highlight available shortcuts while modifier keys are held")
+    shortcut_parser.add_argument("--event", help="force one /dev/input/eventN instead of listening to all AK820 key interfaces")
+    shortcut_parser.add_argument("--app", default="auto", help="active app profile: auto, all, browser, terminal, code, firefox, etc")
+    shortcut_parser.add_argument("--config", help="JSON shortcut profile; defaults to ~/.config/ak820-driver/shortcuts.json")
+    shortcut_parser.add_argument("--list", action="store_true", help="print loaded shortcuts and exit")
+    shortcut_parser.add_argument("--dry-run", action="store_true", help="read keys and print suggestions without lighting")
+    shortcut_parser.add_argument("--no-system", action="store_true", help="do not import GNOME/gsettings shortcuts")
+    shortcut_parser.add_argument("--no-builtins", action="store_true", help="do not include built-in common/app shortcuts")
+    shortcut_parser.add_argument("--idle-color", type=_color, default=Rgb(0, 0, 0), help="base color while helper is active")
+    shortcut_parser.add_argument("--held-color", type=_color, default=Rgb(0, 150, 255), help="color for held keys")
+    shortcut_parser.add_argument("--candidate-color", type=_color, default=Rgb(255, 180, 0), help="color for possible next keys")
+    shortcut_parser.add_argument("--match-color", type=_color, default=Rgb(0, 255, 120), help="color for matched shortcut keys")
+    shortcut_parser.add_argument("--no-restore", action="store_true", help="do not restore static white mode on exit")
+    shortcut_parser.add_argument("--stop-key", default="esc", help="single key that exits the helper; default: esc")
+    shortcut_parser.add_argument("--allow-ctrl-c-stop", action="store_true", help="let terminal Ctrl+C stop the helper")
+    shortcut_parser.add_argument("--refresh-rate", type=float, default=20.0, help="frame refreshes per second while keys are held")
+
     studio_parser = subparsers.add_parser("studio", help="interactive terminal RGB editor")
     studio_parser.add_argument("--base", choices=["off", "white"], default="white")
 
@@ -749,6 +766,30 @@ def _daemon(args: argparse.Namespace) -> int:
     return 0
 
 
+def _shortcut_help(args: argparse.Namespace) -> int:
+    from .shortcuts import run_shortcut_help
+
+    return run_shortcut_help(
+        hidraw=args.hidraw,
+        transport=args.transport,
+        event=args.event,
+        app=args.app,
+        config=args.config,
+        include_system=not args.no_system,
+        include_builtins=not args.no_builtins,
+        list_only=args.list,
+        dry_run=args.dry_run,
+        idle_color=args.idle_color,
+        held_color=args.held_color,
+        candidate_color=args.candidate_color,
+        match_color=args.match_color,
+        restore=not args.no_restore,
+        stop_key=args.stop_key,
+        allow_ctrl_c_stop=args.allow_ctrl_c_stop,
+        refresh_rate=args.refresh_rate,
+    )
+
+
 def _level_color(level: float) -> Rgb:
     hue = 0.66 - max(0.0, min(1.0, level)) * 0.66
     red, green, blue = colorsys.hsv_to_rgb(hue, 1.0, max(0.08, min(1.0, level)))
@@ -1110,6 +1151,8 @@ def main(argv: list[str] | None = None) -> int:
             return _scan_keys(args)
         if args.command == "listen-keys":
             return _listen_keys(args)
+        if args.command == "shortcut-help":
+            return _shortcut_help(args)
         if args.command == "studio":
             from .tui import run_studio
 

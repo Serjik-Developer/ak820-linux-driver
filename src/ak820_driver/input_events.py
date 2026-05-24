@@ -220,6 +220,27 @@ def read_key_events_multi(devices: list[InputDevice]) -> Iterator[KeyEvent]:
             file.close()
 
 
+def read_key_events_multi_timeout(devices: list[InputDevice], timeout_ms: int) -> Iterator[KeyEvent | None]:
+    files: dict[int, tuple[BinaryIO, Path]] = {}
+    poller = select.poll()
+    try:
+        for device in devices:
+            file = device.path.open("rb", buffering=0)
+            files[file.fileno()] = (file, device.path)
+            poller.register(file.fileno(), select.POLLIN)
+        while True:
+            ready = poller.poll(timeout_ms)
+            if not ready:
+                yield None
+                continue
+            for fd, _ in ready:
+                file, path = files[fd]
+                yield from _read_ready_events(file, path)
+    finally:
+        for file, _ in files.values():
+            file.close()
+
+
 def _read_ready_events(file: BinaryIO, path: Path) -> Iterator[KeyEvent]:
     data = os.read(file.fileno(), INPUT_EVENT.size * 64)
     for offset in range(0, len(data) - INPUT_EVENT.size + 1, INPUT_EVENT.size):
